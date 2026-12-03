@@ -5,9 +5,11 @@
  *
  * Supported: BO_ (messages), SG_ (signals: Intel @1 and Motorola @0, signed
  * and unsigned, factor, offset, min, max, unit), VAL_ (value tables), CM_
- * (comments), BA_DEF_ / BA_DEF_DEF_ / BA_ for ProtocolType, VFrameFormat and
- * GenMsgCycleTime. Not supported, and reported as warnings: multiplexed
- * signals (skipped), float signals (SIG_VALTYPE_, read as integers),
+ * (comments), BA_DEF_ / BA_DEF_DEF_ / BA_ on the database and on messages
+ * (ProtocolType, VFrameFormat and GenMsgCycleTime are used) and on signals
+ * (SG_; SPN, the J1939 suspect parameter number, is used). Not supported,
+ * and reported as warnings: multiplexed signals (skipped), float signals
+ * (SIG_VALTYPE_, read as integers),
  * environment variables and any other section (ignored).
  *
  * Raw values are BigInt, so a 64-bit signal is exact; physical values are
@@ -75,7 +77,7 @@
           var sig = {
             name: s[1], start: Number(s[3]), size: Number(s[4]), littleEndian: s[5] === '1', signed: s[6] === '-',
             factor: Number(s[7]), offset: Number(s[8]), min: Number(s[9]), max: Number(s[10]), unit: s[11],
-            receivers: s[12].trim(), choices: null, comment: ''
+            receivers: s[12].trim(), choices: null, comment: '', attributes: {}, spn: null
           };
           if (!(sig.size >= 1 && sig.size <= 64) || !isFinite(sig.factor) || !isFinite(sig.offset)) {
             throw { line: st.line, message: 'signal ' + sig.name + ' has a bad size, factor or offset' };
@@ -105,6 +107,14 @@
           var d = /^BA_DEF_DEF_\s+"(\w+)"\s+(.*?)\s*;\s*$/.exec(body);
           if (d) { db.attrDefaults[d[1]] = unquote(d[2]); }
         } else if (kw === 'BA_') {
+          var sa = /^BA_\s+"(\w+)"\s+SG_\s+(\d+)\s+(\w+)\s+(.*?)\s*;\s*$/.exec(body);
+          if (sa) {
+            var mg = db.byFrameId[Number(sa[2])];
+            var sig2 = mg && mg.signals.filter(function (x) { return x.name === sa[3]; })[0];
+            if (!sig2) { db.warnings.push('line ' + st.line + ': attribute ' + sa[1] + ' for an unknown signal ' + sa[3]); return; }
+            sig2.attributes[sa[1]] = unquote(sa[4]);
+            return;
+          }
           var a = /^BA_\s+"(\w+)"\s+(?:(BO_)\s+(\d+)\s+)?(.*?)\s*;\s*$/.exec(body);
           if (!a) { return; }
           var value = unquote(a[4]);
@@ -131,6 +141,11 @@
       m.j1939 = db.j1939 && m.extended && (fmt === undefined || fmt === '3' || fmt === 'J1939PG');
       var cyc = m.attributes.GenMsgCycleTime !== undefined ? m.attributes.GenMsgCycleTime : db.attrDefaults.GenMsgCycleTime;
       m.cycleMs = cyc !== undefined && Number(cyc) > 0 ? Number(cyc) : null;
+      m.signals.forEach(function (s) {
+        var spn = s.attributes.SPN !== undefined ? s.attributes.SPN : db.attrDefaults.SPN;
+        /* 0 is the usual default: no SPN */
+        s.spn = spn !== undefined && /^\d+$/.test(spn) && Number(spn) > 0 ? Number(spn) : null;
+      });
     });
     return db;
   }

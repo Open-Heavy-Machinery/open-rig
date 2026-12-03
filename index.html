@@ -52,14 +52,17 @@
 
   <section class="toolbar" aria-label="Options">
     <span class="examples">Examples:
-      <button type="button" id="ex-flywheel">flywheel</button>
-      <button type="button" id="ex-hoist">hoist step (open-crank)</button>
-      <button type="button" id="ex-compare">flywheel: two loads, compared</button>
-      <button type="button" id="ex-graded">flywheel, graded by the oracle</button>
-      <button type="button" id="ex-failing">flywheel, a criterion that fails</button>
-      <button type="button" id="ex-bus">hoist step, with its bus (open-crank)</button>
-      <button type="button" id="ex-corrupt">a corrupted speed command, on the bus (open-crank)</button>
-      <button type="button" id="ex-dtc">two engine faults: a DM1 over BAM (open-crank)</button>
+      <button type="button" data-a="examples/flywheel.csv">flywheel</button>
+      <button type="button" data-a="examples/hoist_step.csv" data-layout="examples/hoist_step.layout.json">hoist step (open-crank)</button>
+      <button type="button" data-a="examples/flywheel.csv" data-b="examples/flywheel-heavier-load.csv">flywheel: two loads, compared</button>
+      <button type="button" data-a="examples/flywheel.csv" data-verdicts="examples/flywheel.verdicts.csv">flywheel, graded by the oracle</button>
+      <button type="button" data-a="examples/flywheel.csv" data-verdicts="examples/flywheel-strict.verdicts.csv">flywheel, a criterion that fails</button>
+      <button type="button" data-a="examples/hoist_step.csv" data-layout="examples/hoist_step.layout.json" data-verdicts="examples/hoist_step.verdicts.csv"
+        data-frames="examples/hoist_step.frames.csv" data-dbc="examples/open-crank.dbc">hoist step, with its bus and cluster (open-crank)</button>
+      <button type="button" data-a="examples/speed_command_corrupt.csv" data-layout="examples/hoist_step.layout.json" data-verdicts="examples/speed_command_corrupt.verdicts.csv"
+        data-frames="examples/speed_command_corrupt.frames.csv" data-dbc="examples/open-crank.dbc">a corrupted speed command, on the bus (open-crank)</button>
+      <button type="button" data-a="examples/engine_dtc_red_and_amber.csv" data-layout="examples/hoist_step.layout.json" data-verdicts="examples/engine_dtc_red_and_amber.verdicts.csv"
+        data-frames="examples/engine_dtc_red_and_amber.frames.csv" data-dbc="examples/open-crank.dbc" data-head="8.11">two engine faults: a DM1 over BAM, and the lamps (open-crank)</button>
     </span>
     <label class="offset" id="offset-wrap" hidden>B time offset
       <input type="number" id="offset" value="0" step="0.001"> s
@@ -71,7 +74,11 @@
 
   <section id="view" hidden>
     <h2 class="sr-only">Plots</h2>
-    <p class="help">Wheel to zoom, drag to pan, double-click to reset. With the plots focused, use the arrow keys and + or −.</p>
+    <p class="help">Wheel to zoom, drag to pan, double-click to reset. A click sets the play head. With the plots focused, use the arrow keys and + or −; space plays or pauses, and comma and period step one frame.</p>
+    <div id="dash">
+      <div id="replay"></div>
+      <section id="cluster" class="panel cluster" aria-label="Cluster" hidden></section>
+    </div>
     <div id="verdicts-wrap" hidden>
       <h2>Acceptance criteria</h2>
       <p class="help">Each window is shaded green if the criterion passed and red if it failed. ▼ marks the event a reaction is timed from, ● where the reaction ended, ✕ the first violation. Choose a criterion to zoom to its window and draw it over the plots.</p>
@@ -89,6 +96,7 @@
     <h2>What this reads</h2>
     <p>The CSV that open-tick writes: a header of column names, then one row per step, with no quotes. An empty cell is a gap. See <a href="https://github.com/Open-Heavy-Machinery/open-tick/blob/main/docs/trace-format.md">the trace format</a>. Without a layout, number columns are grouped by the unit their name ends in (<code>_rpm</code>, <code>_nm</code>, <code>_pct</code>, <code>_bar</code>, <code>_kpa</code>, <code>_c</code>), and text columns and 0/1 columns are drawn as state strips.</p>
     <p>A frame log, written by open-tick (<code>--frames</code> in open-crank's runners), has every CAN frame of the run with two times: <code>t_s</code>, the step in which it crossed the simulated machine's side, which places it on the axis, and <code>t_bus_s</code>, when it was on the bus, measured by the clock the file names. See <a href="https://github.com/Open-Heavy-Machinery/open-tick/blob/main/docs/frame-log-format.md">the frame log format</a>. With a DBC file, each frame is named and its signals decoded; when the DBC says <code>ProtocolType "J1939"</code>, frames are matched by PGN, BAM transfers are reassembled, DM1 lamps and trouble codes are read, and each TSC1's counter and checksum are checked. open-crank's dictionary is <a href="examples/open-crank.dbc">open-crank.dbc</a>.</p>
+    <p>The cluster shows what an instrument cluster in the cab would show at the play head, from the bus alone: gauges chosen by SPN (the layout's <code>cluster</code> block, and the DBC's signal attribute <code>SPN</code>), each the decode of the last frame at or before the play head, and one row of DM1 lamps and trouble codes per source address. A value whose message has been silent for more than three times its period is marked stale.</p>
     <p>A verdict file, written by open-tick's acceptance oracle, says for each criterion whether it passed, its time window, the event a reaction is timed from, where the reaction ended and where the criterion first failed. See <a href="https://github.com/Open-Heavy-Machinery/open-tick/blob/main/docs/verdict-format.md">the verdict format</a>.</p>
   </section>
 </main>
@@ -99,6 +107,7 @@
 <script src="src/framelog.js"></script>
 <script src="src/dbc.js"></script>
 <script src="src/j1939.js"></script>
+<script src="src/cluster.js"></script>
 <script src="src/viewer.js"></script>
 </body>
 </html>

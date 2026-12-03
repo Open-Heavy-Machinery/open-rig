@@ -21,6 +21,44 @@ jobs:
           out=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=3000 --dump-dom "file://$PWD/tests/index.html" 2>/dev/null)
           echo "$out" | sed -n '/<pre/,/<\/pre>/p'
           echo "$out" | grep -q '^<pre id="out">PASS' || { echo "FAIL: the tests did not pass"; exit 1; }
+      - name: Run tests/examples.html (the cluster against the examples, served)
+        run: |
+          python3 -m http.server 8764 --bind 127.0.0.1 >/dev/null 2>&1 &
+          sleep 1
+          out=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=10000 --dump-dom "http://127.0.0.1:8764/tests/examples.html" 2>/dev/null)
+          echo "$out" | sed -n '/<pre/,/<\/pre>/p'
+          echo "$out" | grep -q '^<pre id="out">PASS' || { echo "FAIL: the tests on the examples did not pass"; exit 1; }
+
+  generic:
+    name: open-rig names no machine (exit criterion 4 of v0.4)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: No application or machine name in src/
+        run: |
+          # open-rig knows formats, not machines: an application's names live in its DBC and layout, in examples/.
+          if grep -n -i -E 'open-?crank|d936|hoist|crane|excavat|machinecontroller|dm1_mc|oc_[a-z]' -r src/; then
+            echo "FAIL: src/ names a machine or an application"; exit 1
+          fi
+          echo "ok: src/ names no machine"
+
+  examples:
+    name: open-crank's DBC and layout in examples/, byte for byte
+    runs-on: ubuntu-24.04
+    env:
+      # the open-crank commit the README's examples table names
+      OPEN_CRANK_COMMIT: d28fffb8631e85a62404a2fd54cb3f424af0bde9
+    steps:
+      - uses: actions/checkout@v4
+      - name: examples/open-crank.dbc and examples/hoist_step.layout.json against open-crank
+        run: |
+          base="https://raw.githubusercontent.com/Open-Heavy-Machinery/open-crank/$OPEN_CRANK_COMMIT"
+          curl -fsSL "$base/open-crank.dbc" -o /tmp/open-crank.dbc
+          curl -fsSL "$base/viewer.json" -o /tmp/viewer.json
+          cmp /tmp/open-crank.dbc examples/open-crank.dbc || { echo "FAIL: examples/open-crank.dbc differs from open-crank's"; exit 1; }
+          cmp /tmp/viewer.json examples/hoist_step.layout.json || { echo "FAIL: examples/hoist_step.layout.json differs from open-crank's viewer.json"; exit 1; }
+          grep -q "open-crank \`${OPEN_CRANK_COMMIT:0:7}\`" README.md || { echo "FAIL: the README does not name open-crank ${OPEN_CRANK_COMMIT:0:7}"; exit 1; }
+          echo "ok: both byte for byte at open-crank ${OPEN_CRANK_COMMIT:0:7}"
 
   page:
     name: the page loads an example and draws it
@@ -37,7 +75,9 @@ jobs:
           echo "$dom" | grep -q 'class="message error"' && { echo "FAIL: the page shows an error"; exit 1; }
           n=$(echo "$dom" | grep -o '<canvas' | wc -l)
           [ "$n" -ge 5 ] || { echo "FAIL: expected plots, found $n canvases"; exit 1; }
-          echo "ok: $n canvases"
+          echo "$dom" | grep -q '<p class="help cluster-note">No bus: the cluster reads the frame log only' || { echo "FAIL: with a cluster block and no frame log, the strip must say no bus"; exit 1; }
+          echo "$dom" | grep -q 'class="gauge' && { echo "FAIL: a gauge without a bus"; exit 1; }
+          echo "ok: $n canvases, and the cluster says no bus"
       - name: Serve and load the flywheel with a verdict file, one criterion failing and selected
         run: |
           python3 -m http.server 8766 --bind 127.0.0.1 >/dev/null 2>&1 &
@@ -58,7 +98,7 @@ jobs:
           dom=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
             "http://127.0.0.1:8767/index.html?a=examples/speed_command_corrupt.csv&layout=examples/hoist_step.layout.json&verdicts=examples/speed_command_corrupt.verdicts.csv&frames=examples/speed_command_corrupt.frames.csv&dbc=examples/open-crank.dbc&frame=2837" 2>/dev/null)
           echo "$dom" | grep -o 'speed_command_corrupt.frames.csv · 8849 frames · bus_clock=sim' || { echo "FAIL: the frame log did not load"; exit 1; }
-          echo "$dom" | grep -o 'open-crank.dbc · 12 messages · J1939' || { echo "FAIL: the DBC did not load"; exit 1; }
+          echo "$dom" | grep -o 'open-crank.dbc · 13 messages · J1939' || { echo "FAIL: the DBC did not load"; exit 1; }
           echo "$dom" | grep -q 'class="message error"' && { echo "FAIL: the page shows an error"; exit 1; }
           echo "$dom" | grep -q '<h4>Frame (line 2837 of speed_command_corrupt.frames.csv)</h4>' || { echo "FAIL: frame 2837 is not selected"; exit 1; }
           echo "$dom" | grep -q '<td>checksum (SPN 4207)</td><td>0, wrong: J1939-71 gives 14</td>' || { echo "FAIL: the corrupted TSC1's checksum is not flagged"; exit 1; }
@@ -80,9 +120,15 @@ jobs:
           echo "$dom" | grep -q '<td>lamps</td><td>red stop on, amber warning on, MIL off, protect off</td>' || { echo "FAIL: the DM1's lamps"; exit 1; }
           echo "$dom" | grep -q '<td>code 1</td><td>SPN 100, FMI 1 (below normal, most severe), occurrences 1</td>' || { echo "FAIL: the first trouble code"; exit 1; }
           echo "$dom" | grep -q '<td>code 2</td><td>SPN 110, FMI 16 (above normal, moderately severe), occurrences 1</td>' || { echo "FAIL: the second trouble code"; exit 1; }
+          echo "$dom" | grep -q '<span class="head-at" aria-live="off">play head 8.110 s</span>' || { echo "FAIL: choosing frame 2874 does not move the play head to it"; exit 1; }
+          row=$(echo "$dom" | tr -d '\n' | grep -o '<li class="lamp-row" data-source="0x00">.*</li>' | sed 's#</li>.*#</li>#')
+          echo "$row" | grep -q '<span class="lamp redStop on"' || { echo "FAIL: the cluster's engine row has no red stop lamp"; exit 1; }
+          echo "$row" | grep -q '<span class="lamp amberWarning on"' || { echo "FAIL: the cluster's engine row has no amber lamp"; exit 1; }
+          echo "$row" | grep -q '>SPN 100 FMI 1 · SPN 110 FMI 16</span>' || { echo "FAIL: the cluster's engine row does not list both codes"; exit 1; }
+          [ "$(echo "$dom" | grep -o '<figure class="gauge value"' | wc -l)" -eq 3 ] || { echo "FAIL: expected three gauges with a value"; exit 1; }
           n=$(echo "$dom" | grep -o '<canvas' | wc -l)
           [ "$n" -ge 6 ] || { echo "FAIL: expected the criteria strip, the bus and plots, found $n canvases"; exit 1; }
-          echo "ok: frame 2874, the DM1 reassembled with two codes, $n canvases"
+          echo "ok: frame 2874, the DM1 reassembled with two codes, the cluster's lamps and gauges, $n canvases"
       - name: Serve and load a frame log alone (no trace, no dictionary)
         run: |
           python3 -m http.server 8768 --bind 127.0.0.1 >/dev/null 2>&1 &
