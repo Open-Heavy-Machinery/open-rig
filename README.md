@@ -2,7 +2,7 @@
 
 A viewer for [open-tick](https://github.com/Open-Heavy-Machinery/open-tick) traces: open one or two CSV files, plot them on a shared time axis and compare them, see where each acceptance criterion passed or failed, and see the CAN frames of the run, decoded. Part of [Open Heavy Machinery](https://open-heavy-machinery.github.io).
 
-**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included).** It is still a static page. Everything marked *(planned)* does not exist yet.
+**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included); v0.4 adds the cluster strip, what the cab's instrument cluster shows, read from the bus, and a play head to replay the run.** It is still a static page. Everything marked *(planned)* does not exist yet; the milestones are in [ROADMAP.md](ROADMAP.md).
 
 It runs in the browser. No file is uploaded and nothing is installed: one HTML page, plain JavaScript, no external scripts or fonts.
 
@@ -21,7 +21,9 @@ Choose or drop a trace as **A**, and optionally another as **B** (drawn dashed).
 - With A and B loaded, a table gives, for every column they share, the largest difference, when it happens and the rms. *B time offset* shifts B in time, for a board trace that starts later than the simulator's.
 - With a **verdict file** loaded next to trace A, a list of criteria and a strip of their windows appear above the plots. Choose a criterion to zoom to it and draw it over every plot (see [Verdicts](#verdicts)).
 - With a **frame log** (and optionally a **DBC**), a bus panel appears under the criteria: one lane per message, source and direction, on the same axis and cursor as the plots. Choose a frame to decode it (see [The bus](#the-bus)).
-- Links can name the files: `index.html?a=examples/hoist_step.csv&layout=examples/hoist_step.layout.json` (`a`, `b`, `layout`, `verdicts`, `frames` and `dbc`; same-origin, or a server that allows it). `criterion=F1` selects a criterion once loaded, `frame=2837` the frame on that line of the frame log, and `latency=1` shows the latency strip.
+- A **click** on any plot sets the **play head**, which stays where it was put. **Play** moves it at 1×, 2× or 4× real time, *frame* steps one frame of the bus (one row of the trace without a frame log), and *next DM1 change* jumps to the next change of any source's lamps or trouble codes. With the plots focused: space, comma and period. The legends show the values at the play head when the pointer is not over a plot.
+- With a frame log, a J1939 DBC and a layout with a `cluster` block, the **cluster** shows gauges and lamps at the play head (see [The cluster](#the-cluster)).
+- Links can name the files: `index.html?a=examples/hoist_step.csv&layout=examples/hoist_step.layout.json` (`a`, `b`, `layout`, `verdicts`, `frames` and `dbc`; same-origin, or a server that allows it). `criterion=F1` selects a criterion once loaded, `frame=2837` the frame on that line of the frame log (and puts the play head on it), `head=8.11` puts the play head at that time, and `latency=1` shows the latency strip.
 
 ## What it reads
 
@@ -58,7 +60,7 @@ In the bus panel:
 
 Choose a frame and a table below the panel decodes it: both times, direction, link and fault, identifier and data, and every signal of its DBC message with its value, raw value and meaning (value tables; "not available" for a J1939 all-ones value; a value outside the DBC's range). *Previous* and *next* walk the lane.
 
-A **DBC** (Vector's CAN dictionary format, also read by cantools and SavvyCAN) names the frames and their signals. Load it as **Bus dictionary**, or drop a `.dbc`. The application owns it, as it owns its layout: [`examples/open-crank.dbc`](examples/open-crank.dbc) is open-crank's. open-rig reads messages, signals (Intel and Motorola, signed and unsigned), value tables, comments and the attributes `ProtocolType`, `VFrameFormat` and `GenMsgCycleTime`. Multiplexed signals and other sections are skipped with a warning.
+A **DBC** (Vector's CAN dictionary format, also read by cantools and SavvyCAN) names the frames and their signals. Load it as **Bus dictionary**, or drop a `.dbc`. The application owns it, as it owns its layout: [`examples/open-crank.dbc`](examples/open-crank.dbc) is open-crank's. open-rig reads messages, signals (Intel and Motorola, signed and unsigned), value tables, comments, the attributes `ProtocolType`, `VFrameFormat` and `GenMsgCycleTime`, and the signal attribute `SPN` (`BA_ "SPN" SG_ <id> <signal> <spn>;`, the usual way a J1939 DBC says which SPN a signal is). Multiplexed signals and other sections are skipped with a warning.
 
 When the DBC says `ProtocolType "J1939"`, a small J1939 layer (`src/j1939.js`) adds what a DBC cannot say:
 
@@ -68,6 +70,29 @@ When the DBC says `ProtocolType "J1939"`, a small J1939 layer (`src/j1939.js`) a
 - each TSC1's checksum (SPN 4207) and counter (SPN 4206) are checked, as open-crank's `tsc1_intact` does.
 
 Without a DBC, lanes are by identifier and frames are shown raw. open-rig knows no machine: everything J1939 comes from the DBC's attribute, and plain CAN works the same way.
+
+### The cluster
+
+The cluster is what an instrument cluster in the cab would show at the play head. **It reads the bus only, the frame log and the DBC, never the trace**: it is what the machine said on the bus, and open-rig still knows no machine. Without a frame log it says "no bus" and shows nothing.
+
+- **Gauges, chosen by SPN.** The layout's `cluster` block lists them, and the DBC's signal attribute `SPN` says which signal of which message carries each one. A gauge shows the DBC decode of the last frame at or before the play head that reached its receiver, on a round scale with its red zone (`red_from`); "not available" for a J1939 all-ones value.
+- **Source.** A gauge reads one source address. The default is the first address that sends EEC1 (PGN 61444); when several send, a selector appears.
+- **Lamps.** One row per source address that sends DM1, from single frames and from BAM transfers (counted when their last packet arrives): red stop, amber warning, MIL and protect, and the trouble codes as SPN and FMI. The rows are not merged as a real cab would, so you can see who lit what.
+- **Stale.** Every gauge and lamp row gives the age of its value. When its message has been silent for more than 3 × its `GenMsgCycleTime`, it is marked stale: the value stays, greyed, with its age. A lamp from a DM1 that stopped arriving shows as old, not as current.
+
+```json
+"cluster": [
+  { "spn": 190, "label": "Engine speed", "min": 0, "max": 2800, "red_from": 2300 },
+  { "spn": 110, "label": "Coolant", "min": 0, "max": 120 },
+  { "spn": 100, "label": "Oil pressure", "min": 0, "max": 600 }
+]
+```
+
+The scales are the application's: a DBC's ranges are the encoding's, not the machine's (engine speed goes to 8031.875 rpm).
+
+![The cluster at frame 2874 of engine_dtc_red_and_amber: engine speed, coolant and oil pressure by SPN, and the engine's row with the red stop and amber warning lamps on and two trouble codes](docs/cluster-light.png)
+
+*The cluster at frame 2874 of `engine_dtc_red_and_amber` (the example "two engine faults"); [the same in the dark theme](docs/cluster-dark.png).*
 
 ### Layouts
 
@@ -84,13 +109,16 @@ A **layout** is a small JSON file that says which columns go in which panel. It 
 }
 ```
 
-A column the layout names that the trace does not have is reported and skipped.
+A column the layout names that the trace does not have is reported and skipped. An optional `cluster` block lists the cluster's gauges (see [The cluster](#the-cluster)); keys open-rig does not know are ignored.
 
 ## What it does not do
 
 - **It does not show the machine move.** No model in the family has kinematics yet (open-crank is an engine and a hydraulic pump). Kinematic views *(planned)* come when a machine that has them exists.
-- **No live view yet.** *(planned)* A WebSocket view, fed by a small bridge from a running simulator. The bus view reads recorded frame logs only.
+- **No live view yet.** *(planned)* A WebSocket view, fed by a small bridge from a running simulator. The bus view and the cluster replay recorded frame logs only; the cluster has no controls that drive anything.
 - **No J1939 transport beyond BAM.** RTS/CTS transfers are not reassembled, and SPNs are shown by number, not by name.
+- **The cluster does not read the governor's state** (normal, limp, trip): it is not on the bus. The trace's state strips show it.
+- **Play does not stop at a failing verdict.**
+- **The gauges show one source at a time**; with several engines, choose one in the selector.
 - It is a viewer, not a judge: the comparison table shows differences, and does not say whether they are acceptable. The verdicts it draws are the oracle's, not open-rig's.
 
 ## Examples
@@ -107,7 +135,8 @@ A column the layout names that the trace does not have is reported and skipped.
 | `hoist_step.frames.csv`, `hoist_step.verdicts.csv` | the frames and verdicts of that run: `open-crank-accept-loop scenarios/hoist_step.csv --frames … --verdicts …` at open-crank `5aa1232` (8 of 8 PASS) |
 | `speed_command_corrupt.csv`, `.frames.csv`, `.verdicts.csv` | open-crank's `scenarios/speed_command_corrupt.csv` at open-crank `5aa1232`: the trace from `open-crank-run`, the frames and verdicts from `open-crank-accept-loop` (8 of 8 PASS). From 8 s to 14 s the `mc` link flips byte 3 (`fault.link.mc.corrupt=3`) of every frame from the controller: 600 TSC1 with a wrong checksum, which the engine refuses |
 | `engine_dtc_red_and_amber.csv`, `.frames.csv`, `.verdicts.csv` | open-crank's `scenarios/engine_dtc_red_and_amber.csv` at open-crank `bc8ea3b`: the trace and the frames from one run of `open-crank-run --trace … --frames …`, the verdicts from `open-crank-accept-loop --verdicts …` (6 of 6 PASS). From 8 s the engine has two faults, so its DM1 carries two codes, is 10 bytes long and travels as a BAM: a TP.CM and two TP.DT, 50 ms apart, once a second. Choose a TP.DT (for example `frame=2874`) to see the DM1 reassembled: red stop and amber warning lamps on, SPN 100 FMI 1 and SPN 110 FMI 16. The last TP.CM, at 14.00 s, is the run's last step: its packets were never sent, so it is shown as incomplete |
-| `open-crank.dbc` | open-crank's bus dictionary, `open-crank.dbc` at open-crank `5aa1232`, byte for byte |
+| `open-crank.dbc` | open-crank's bus dictionary, `open-crank.dbc` at open-crank `4d287e2` (open-crank#56), byte for byte: with the `SPN` signal attributes, and the controller's own DM1 (`DM1_MC`, from 0x27), which the example frame logs, older, do not carry |
+| `hoist_step.layout.json` | open-crank's `viewer.json` at the same commit, byte for byte, with its `cluster` block |
 
 The trace (`open-crank-run`) and the frames (`open-crank-accept-loop`) come from two runners on the same in-memory loop and scenario. They are the same run: the requested speed of every TSC1 in the frame log equals the trace's `mc_request_rpm` at the same `t_s` (2351 of 2351 in `hoist_step`, 1649 of 1649 intact TSC1 in `speed_command_corrupt`). `hoist_step.csv` is byte-identical to the one at that commit. `engine_dtc_red_and_amber` needs no such check: since open-crank `bc8ea3b` (#41), `open-crank-run --frames` writes the trace and the frames in the same run (`source=open-crank-run` in the frame log's header).
 
@@ -115,9 +144,11 @@ The trace (`open-crank-run`) and the frames (`open-crank-accept-loop`) come from
 
 ```bash
 google-chrome --headless=new --no-sandbox --virtual-time-budget=3000 --dump-dom tests/index.html | grep -E "PASS|FAIL"
+python3 -m http.server 8000 &      # tests/examples.html fetches the examples
+google-chrome --headless=new --no-sandbox --virtual-time-budget=10000 --dump-dom http://localhost:8000/tests/examples.html | grep -E "PASS|FAIL"
 ```
 
-`src/trace.js`, `src/framelog.js`, `src/dbc.js` and `src/j1939.js` have no DOM, and are what the tests cover: the trace, verdict and frame log readers, the DBC reader and decoder (Intel and Motorola, signed, 32 bits), and the J1939 layer (identifiers, PGN matching, BAM reassembly and its failures, DM1, the TSC1 checksum and counter, checked against open-crank's own frames). CI runs them, and loads the page five times to check that it draws: the hoist step with its layout; the flywheel with a verdict file in which one criterion fails; a corrupted TSC1 chosen on the bus and decoded with open-crank's DBC; a DM1 reassembled from a BAM, with its two trouble codes; and a frame log on its own.
+`src/trace.js`, `src/framelog.js`, `src/dbc.js`, `src/j1939.js` and `src/cluster.js` have no DOM, and are what the tests cover: the trace, verdict and frame log readers, the DBC reader and decoder (Intel and Motorola, signed, 32 bits, signal attributes), the J1939 layer (identifiers, PGN matching, BAM reassembly and its failures, DM1, the TSC1 checksum and counter, checked against open-crank's own frames), and the cluster (gauges by SPN and source, "not available", stale values and lamps, DM1 rows per source from single frames and BAM, the next DM1 change). `tests/examples.html` checks the cluster against the examples: every gauge of `hoist_step` against a slow, independent decode of the frame log at hundreds of play head positions, and the engine's lamps and codes at frame 2874 of `engine_dtc_red_and_amber`. CI runs both, checks that `src/` names no machine or application, and loads the page five times to check that it draws: the hoist step with its layout, where the cluster says "no bus"; the flywheel with a verdict file in which one criterion fails; a corrupted TSC1 chosen on the bus and decoded with open-crank's DBC; a DM1 reassembled from a BAM, with its two trouble codes, and the cluster's lamps and gauges at that frame; and a frame log on its own.
 
 ## Licence
 

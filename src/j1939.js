@@ -13,7 +13,7 @@
  *   failure mode's standard text.
  * - TSC1 (J1939-71) byte 8: message counter (SPN 4206) and checksum (SPN 4207),
  *   and whether the counter moved by one since the last TSC1 from the same
- *   source, as open-crank's tsc1_intact observable checks it.
+ *   source, as a receiver that checks TSC1 does.
  */
 (function (root) {
   'use strict';

@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The page: loads traces, draws them on a shared time axis, compares two, draws the oracle's verdicts, and shows the bus (a frame log, decoded with a DBC). See trace.js, framelog.js, dbc.js and j1939.js for the formats. */
+/* The page: loads traces, draws them on a shared time axis, compares two, draws the oracle's verdicts, shows the bus (a frame log, decoded with a DBC) and the cluster read from it, with a play head to replay the run. See trace.js, framelog.js, dbc.js, j1939.js and cluster.js. */
 (function () {
   'use strict';
   var T = window.RigTrace;
   var FR = window.RigFrames;
   var DB = window.RigDbc;
   var J = window.RigJ1939;
+  var C = window.RigCluster;
+  var SPEEDS = [1, 2, 4];
   var LANE_H = 26;
   var LAT_H = 64;
   var TO_DUT_COLOR = '#3987e5';
@@ -22,7 +24,8 @@
     a: null, b: null, layoutRaw: null, verdicts: null, verdictsName: '', selected: null, crit: null,
     layout: null, hidden: {}, view: null, full: null, cursor: null, offsetB: 0, plots: [], strips: null,
     frames: null, framesName: '', dbc: null, dbcName: '', bus: null, lanes: null, analysis: null, selFrame: null,
-    showLatency: false
+    showLatency: false,
+    head: null, playing: false, speed: 1, clusterCfg: null, cluster: null, clusterSource: null, clusterUi: null, replayUi: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -238,6 +241,8 @@
     state.full = fullRange();
     state.view = state.full.slice();
     state.cursor = null;
+    state.head = state.full[0];
+    pause();
     state.hidden = {};
     state.layout.panels.forEach(function (p) {
       if (p.columns.length > 6) { p.columns.slice(4).forEach(function (n) { state.hidden[n] = true; }); }
@@ -258,6 +263,10 @@
     state.layout.panels.forEach(function (p, i) { host.appendChild(buildPanel(p, i)); });
     state.strips = null;
     if (state.layout.states.length > 0) { host.appendChild(buildStrips()); }
+    state.clusterCfg = C.parseConfig(state.layoutRaw ? state.layoutRaw.cluster : undefined);
+    warnings = warnings.concat(state.clusterCfg.warnings);
+    buildReplay();
+    buildCluster();
     buildCompare();
     buildVerdictList();
     if (warnings.length > 0) { message('Layout: ' + warnings.join('; '), false); }
@@ -390,6 +399,7 @@
       drawMarks(ctx, c, g.w, y, y + CRIT_H);
     });
     drawCursor(ctx, g.w, g.h);
+    drawHead(ctx, g.w, g.h);
     state.crit.w = g.w;
   }
 
@@ -670,6 +680,7 @@
     });
     if (state.showLatency) { drawLatency(ctx, w, M.top + state.lanes.length * LANE_H + 14); }
     drawCursor(ctx, w, g.h);
+    drawHead(ctx, w, g.h);
     state.bus.w = w;
   }
 
@@ -748,6 +759,7 @@
 
   function selectFrame(f) {
     state.selFrame = f;
+    state.head = f.t;
     renderDetail();
     draw();
   }
@@ -882,6 +894,348 @@
       var d = J.decodeDm1(f.data);
       if (d) { dm1Rows(section(host, 'DM1'), d); }
     }
+  }
+
+  /* ------------------------------------------------------------ play head and replay */
+
+  /* Moves the play head to t (clamped to the run). With `follow`, the view moves to keep it in sight. */
+  function setHead(t, follow) {
+    if (!state.full || !isFinite(t)) { return; }
+    state.head = Math.min(Math.max(t, state.full[0]), state.full[1]);
+    if (follow && (state.head < state.view[0] || state.head > state.view[1])) {
+      var span = state.view[1] - state.view[0];
+      clampView(state.head - span * 0.1, state.head + span * 0.9);
+    }
+    updateReplay();
+    schedule();
+  }
+
+  var playRaf = 0;
+  var playLast = null;
+
+  function pause() {
+    state.playing = false;
+    if (playRaf) { cancelAnimationFrame(playRaf); playRaf = 0; }
+    playLast = null;
+    updateReplay();
+  }
+
+  function tick(now) {
+    playRaf = 0;
+    if (!state.playing) { return; }
+    if (playLast !== null) {
+      var t = state.head + (now - playLast) / 1000 * state.speed;
+      if (t >= state.full[1]) { t = state.full[1]; state.playing = false; }
+      setHead(t, true);
+    }
+    playLast = now;
+    if (state.playing) { playRaf = requestAnimationFrame(tick); } else { updateReplay(); }
+  }
+
+  /* Play does not stop at a failing verdict: it runs to the end of the run. */
+  function togglePlay() {
+    if (!state.full) { return; }
+    if (state.playing) { pause(); return; }
+    if (state.head === null || state.head >= state.full[1]) { state.head = state.full[0]; }
+    state.playing = true;
+    playLast = null;
+    playRaf = requestAnimationFrame(tick);
+    updateReplay();
+  }
+
+  /* One frame of the bus (or one row of trace A without a frame log), forward (+1) or back (−1). */
+  function stepFrame(dir) {
+    if (state.head === null) { return; }
+    pause();
+    var eps = 1e-9;
+    var list = state.frames ? state.frames.sorted : null;
+    var times = list ? null : state.a && state.a.times;
+    var tAtIndex = function (i) { return list ? list[i].t : times[i]; };
+    var n = list ? list.length : times ? times.length : 0;
+    if (n === 0) { return; }
+    var lo = 0, hi = n - 1, ans = -1;
+    var target = dir > 0 ? state.head + eps : state.head - eps;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (tAtIndex(mid) <= target) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    var j = dir > 0 ? ans + 1 : ans;
+    if (j < 0 || j >= n) { return; }
+    setHead(tAtIndex(j), true);
+  }
+
+  function nextDm1() {
+    if (!state.cluster || state.head === null) { return; }
+    pause();
+    var t = C.nextDm1Change(state.cluster, state.head);
+    if (t !== null) { setHead(t, true); }
+  }
+
+  function button(text, title, onClick) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    if (title) { b.title = title; }
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function buildReplay() {
+    var host = $('replay');
+    host.textContent = '';
+    var bar = document.createElement('div');
+    bar.className = 'replay';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Replay');
+    var play = button('▶ Play', 'Play from the play head (space)', togglePlay);
+    bar.appendChild(play);
+    var speeds = document.createElement('span');
+    speeds.className = 'speeds';
+    var speedBtns = SPEEDS.map(function (v) {
+      var b = button(v + '×', 'Play at ' + v + ' times real time', function () { state.speed = v; updateReplay(); });
+      speeds.appendChild(b);
+      return b;
+    });
+    bar.appendChild(speeds);
+    var stepNoun = state.frames ? 'frame' : 'row';
+    bar.appendChild(button('◀ ' + stepNoun, 'Back one ' + stepNoun + ' (comma)', function () { stepFrame(-1); }));
+    bar.appendChild(button(stepNoun + ' ▶', 'Forward one ' + stepNoun + ' (period)', function () { stepFrame(1); }));
+    var dm1 = button('next DM1 change ⏭', 'Jump to the next change of any source\'s lamps or trouble codes', nextDm1);
+    bar.appendChild(dm1);
+    var at = document.createElement('span');
+    at.className = 'head-at';
+    at.setAttribute('aria-live', 'off');
+    bar.appendChild(at);
+    host.appendChild(bar);
+    state.replayUi = { play: play, speeds: speedBtns, dm1: dm1, at: at };
+  }
+
+  function updateReplay() {
+    var ui = state.replayUi;
+    if (!ui) { return; }
+    ui.play.textContent = state.playing ? '❚❚ Pause' : '▶ Play';
+    ui.play.setAttribute('aria-pressed', state.playing ? 'true' : 'false');
+    ui.speeds.forEach(function (b, i) { b.setAttribute('aria-pressed', SPEEDS[i] === state.speed ? 'true' : 'false'); });
+    ui.dm1.disabled = !state.cluster || state.head === null || C.nextDm1Change(state.cluster, state.head) === null;
+    ui.at.textContent = state.head === null ? '' : 'play head ' + state.head.toFixed(3) + ' s';
+  }
+
+  /* ------------------------------------------------------------ cluster */
+
+  function hexSa(sa) { return '0x' + hex2(sa, 2); }
+
+  /* A source address with the name the DBC gives its sender of `pgn`, if any. */
+  function sourceName(sa, pgn) {
+    var m = state.dbc ? J.messageFor(state.dbc, { ext: true, id: (6 << 26) | (pgn << 8) | sa }) : null;
+    return hexSa(sa) + (m && J.parts(m.id).source === sa && m.sender && m.sender !== 'Vector__XXX' ? ' · ' + m.sender : '');
+  }
+
+  function unitText(u) { return u === 'degC' ? '°C' : u === 'degF' ? '°F' : u; }
+
+  function clusterNote(box, text) {
+    var p = document.createElement('p');
+    p.className = 'help cluster-note';
+    p.textContent = text;
+    box.appendChild(p);
+  }
+
+  function buildCluster() {
+    var host = $('cluster');
+    host.textContent = '';
+    state.cluster = null;
+    state.clusterUi = null;
+    var cfg = state.clusterCfg;
+    if (!cfg.present && !state.frames) { host.hidden = true; return; }
+    host.hidden = false;
+    var h = document.createElement('h3');
+    h.textContent = 'Cluster, from the bus';
+    host.appendChild(h);
+    if (!state.frames) {
+      clusterNote(host, 'No bus: the cluster reads the frame log only, never the trace. Load the run\'s frames and its DBC.');
+      return;
+    }
+    if (!state.dbc || !state.dbc.j1939) {
+      clusterNote(host, 'No J1939 dictionary: the cluster finds its gauges by SPN and its lamps in DM1, so it needs a DBC with ProtocolType "J1939".');
+      return;
+    }
+    var model = C.build(state.dbc, state.frames.sorted, state.analysis, cfg.gauges);
+    state.cluster = model;
+    if (state.clusterSource === null || model.sources.indexOf(state.clusterSource) < 0) {
+      state.clusterSource = model.sources.length ? model.sources[0] : null;
+    }
+    var ui = { gauges: [], lamps: [] };
+    if (model.sources.length > 1) {
+      var lab = document.createElement('label');
+      lab.className = 'cluster-source';
+      lab.textContent = 'Gauges from ';
+      var sel = document.createElement('select');
+      model.sources.forEach(function (sa) {
+        var o = document.createElement('option');
+        o.value = String(sa);
+        o.textContent = sourceName(sa, 0xF004);
+        o.selected = sa === state.clusterSource;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', function () { state.clusterSource = Number(sel.value); updateCluster(); });
+      lab.appendChild(sel);
+      host.appendChild(lab);
+    }
+    var gauges = document.createElement('div');
+    gauges.className = 'gauges';
+    if (cfg.gauges.length === 0) {
+      clusterNote(host, cfg.present ? 'The layout\'s cluster block has no valid gauge.' : 'No gauges: the layout has no "cluster" block that lists them by SPN.');
+    }
+    model.gauges.forEach(function (gm) {
+      var g = gm.config;
+      var fig = document.createElement('figure');
+      fig.className = 'gauge';
+      fig.dataset.spn = String(g.spn);
+      var c = document.createElement('canvas');
+      c.setAttribute('aria-hidden', 'true');
+      fig.appendChild(c);
+      var cap = document.createElement('figcaption');
+      var label = document.createElement('span');
+      label.className = 'g-label';
+      label.textContent = g.label;
+      var spn = document.createElement('span');
+      spn.className = 'g-spn';
+      spn.textContent = 'SPN ' + g.spn;
+      var value = document.createElement('span');
+      value.className = 'g-value';
+      var age = document.createElement('span');
+      age.className = 'g-age';
+      cap.appendChild(label); cap.appendChild(spn); cap.appendChild(value); cap.appendChild(age);
+      fig.appendChild(cap);
+      gauges.appendChild(fig);
+      ui.gauges.push({ model: gm, fig: fig, canvas: c, value: value, age: age });
+    });
+    host.appendChild(gauges);
+    var lamps = document.createElement('ul');
+    lamps.className = 'lamp-rows';
+    lamps.setAttribute('aria-label', 'DM1 lamps and trouble codes, one row per source');
+    if (model.dm1Sources.length === 0) { clusterNote(host, 'No DM1 on the bus: no lamps to show.'); }
+    model.dm1Sources.forEach(function (sa) {
+      var li = document.createElement('li');
+      li.className = 'lamp-row';
+      li.dataset.source = hexSa(sa);
+      var src = document.createElement('span');
+      src.className = 'l-source';
+      src.textContent = sourceName(sa, J.PGN_DM1);
+      li.appendChild(src);
+      var set = document.createElement('span');
+      set.className = 'lamps';
+      var lampEls = {};
+      [['redStop', 'STOP', 'red stop'], ['amberWarning', 'WARN', 'amber warning'], ['mil', 'MIL', 'MIL'], ['protect', 'PROT', 'protect']].forEach(function (l) {
+        var e = document.createElement('span');
+        e.className = 'lamp ' + l[0];
+        e.textContent = l[1];
+        e.dataset.name = l[2];
+        set.appendChild(e);
+        lampEls[l[0]] = e;
+      });
+      li.appendChild(set);
+      var text = document.createElement('span');
+      text.className = 'l-text';
+      li.appendChild(text);
+      var codes = document.createElement('span');
+      codes.className = 'l-codes';
+      li.appendChild(codes);
+      var age = document.createElement('span');
+      age.className = 'l-age';
+      li.appendChild(age);
+      lamps.appendChild(li);
+      ui.lamps.push({ sa: sa, li: li, lamps: lampEls, text: text, codes: codes, age: age });
+    });
+    host.appendChild(lamps);
+    state.clusterUi = ui;
+  }
+
+  function ageText(r) {
+    if (r.stale) {
+      return 'stale: ' + r.ageS.toFixed(2) + ' s since its last frame, over ' + C.STALE_FACTOR + ' × its ' + r.cycleMs + ' ms period';
+    }
+    return r.ageS.toFixed(3) + ' s old' + (r.cycleMs === null ? ' (the DBC gives no period)' : '');
+  }
+
+  function updateCluster() {
+    var ui = state.clusterUi;
+    if (!ui) { return; }
+    var t = state.head;
+    ui.gauges.forEach(function (gu) {
+      var r = t === null || state.clusterSource === null ? { state: 'none' } : C.gaugeAt(gu.model, state.clusterSource, t);
+      var g = gu.model.config;
+      gu.fig.className = 'gauge ' + r.state + (r.stale ? ' stale' : '');
+      if (r.state === 'unknown') { gu.value.textContent = 'not in ' + state.dbcName; gu.age.textContent = 'no signal has SPN ' + g.spn; }
+      else if (r.state === 'none') { gu.value.textContent = '–'; gu.age.textContent = state.clusterSource === null ? 'no source sends it' : 'no frame yet'; }
+      else if (r.state === 'na') { gu.value.textContent = 'not available'; gu.age.textContent = ageText(r); }
+      else { gu.value.textContent = fmtValue(r.value) + (r.unit ? ' ' + unitText(r.unit) : ''); gu.age.textContent = ageText(r); }
+      drawGauge(gu.canvas, g, r);
+    });
+    ui.lamps.forEach(function (lu) {
+      var r = t === null ? { state: 'none' } : C.lampsAt(state.cluster, lu.sa, t);
+      lu.li.className = 'lamp-row' + (r.state === 'none' ? ' none' : '') + (r.stale ? ' stale' : '');
+      Object.keys(lu.lamps).forEach(function (k) {
+        var v = r.state === 'value' ? r.dm1[k] : 'none';
+        lu.lamps[k].className = 'lamp ' + k + ' ' + (v === 'on' ? 'on' : v === 'off' ? 'off' : 'na');
+      });
+      if (r.state === 'none') { lu.text.textContent = 'no DM1 yet'; lu.codes.textContent = ''; lu.age.textContent = ''; return; }
+      var d = r.dm1;
+      lu.text.textContent = 'red stop ' + d.redStop + ', amber warning ' + d.amberWarning + ', MIL ' + d.mil + ', protect ' + d.protect;
+      lu.codes.textContent = d.dtcs.length === 0 ? 'no active code' : d.dtcs.map(function (c) { return 'SPN ' + c.spn + ' FMI ' + c.fmi; }).join(' · ');
+      lu.codes.title = d.dtcs.map(function (c) { return 'SPN ' + c.spn + ', FMI ' + c.fmi + ' (' + c.fmiText + '), occurrences ' + c.oc; }).join('\n');
+      lu.age.textContent = ageText(r);
+    });
+  }
+
+  /* A round gauge: a 240° scale with its red zone, ticks and a needle; grey and dashed when stale. Imitates no maker.
+   * The value itself is the caption's text, under the gauge. */
+  function drawGauge(c, g, r) {
+    var W = 168, H = 104;
+    var dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    c.style.width = W + 'px'; c.style.height = H + 'px';
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var cx = W / 2, cy = 66, rad = 52;
+    var a0 = Math.PI * 5 / 6, a1 = Math.PI * 13 / 6;
+    var angle = function (v) { return a0 + (Math.min(Math.max(v, g.min), g.max) - g.min) / (g.max - g.min) * (a1 - a0); };
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = css('--hairline');
+    ctx.beginPath(); ctx.arc(cx, cy, rad, a0, a1); ctx.stroke();
+    if (g.redFrom !== null && g.redFrom < g.max) {
+      ctx.strokeStyle = FAIL_COLOR;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, angle(g.redFrom), a1); ctx.stroke();
+    }
+    var muted = css('--muted');
+    ctx.strokeStyle = muted;
+    ctx.fillStyle = muted;
+    ctx.lineWidth = 1;
+    ctx.font = '9px ' + css('--mono');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var step = niceStep(g.max - g.min, 3);
+    for (var v = Math.ceil(g.min / step) * step; v <= g.max + 1e-9; v += step) {
+      var a = angle(v);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (rad - 6), cy + Math.sin(a) * (rad - 6));
+      ctx.lineTo(cx + Math.cos(a) * (rad + 4), cy + Math.sin(a) * (rad + 4));
+      ctx.stroke();
+      ctx.fillText(+v.toPrecision(6) + '', cx + Math.cos(a) * (rad - 16), cy + Math.sin(a) * (rad - 16));
+    }
+    ctx.textBaseline = 'alphabetic';
+    if (r.state !== 'value') { return; }
+    var over = g.redFrom !== null && r.value >= g.redFrom;
+    var color = r.stale ? muted : over ? FAIL_COLOR : css('--text');
+    var an = angle(r.value);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    if (r.stale) { ctx.setLineDash([4, 3]); }
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(an) * (rad - 4), cy + Math.sin(an) * (rad - 4)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 2 * Math.PI); ctx.fill();
   }
 
   /* ------------------------------------------------------------ drawing */
@@ -1025,6 +1379,17 @@
     ctx.setLineDash([]);
   }
 
+  /* The play head: a solid line with a small flag on top; it stays where it was set. */
+  function drawHead(ctx, w, h) {
+    if (state.head === null || state.head < state.view[0] || state.head > state.view[1]) { return; }
+    var x = Math.round(xOf(state.head, w)) + 0.5;
+    ctx.strokeStyle = css('--accent');
+    ctx.fillStyle = css('--accent');
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, M.top); ctx.lineTo(x, h - M.bottom); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 4, M.top); ctx.lineTo(x + 4, M.top); ctx.lineTo(x, M.top + 5); ctx.closePath(); ctx.fill();
+  }
+
   function drawPlot(plot) {
     var g = setupCanvas(plot.canvas, PLOT_H);
     var r = rangeOf(plot);
@@ -1035,6 +1400,7 @@
       seriesOf(plot, name).forEach(function (s) { drawSeries(g.ctx, s, colorOf(name), g.w, g.h, r[0], r[1]); });
     });
     drawCursor(g.ctx, g.w, g.h);
+    drawHead(g.ctx, g.w, g.h);
     plot.w = g.w;
   }
 
@@ -1089,20 +1455,23 @@
       }
     });
     drawCursor(ctx, g.w, g.h);
+    drawHead(ctx, g.w, g.h);
     state.strips.w = g.w;
   }
 
+  /* Legend values at the pointer, or at the play head when the pointer is elsewhere. */
   function updateReadouts() {
+    var at = state.cursor !== null ? state.cursor : state.head;
     state.plots.forEach(function (plot) {
       plot.panel.columns.forEach(function (name) {
         var el = plot.vals[name];
-        if (state.cursor === null) { el.textContent = ''; return; }
+        if (at === null) { el.textContent = ''; return; }
         var txt = '';
         var ca = T.column(state.a.table, name);
-        if (ca && ca.kind === 'real') { txt = fmt(T.valueAt(state.a.times, ca.values, state.cursor)); }
+        if (ca && ca.kind === 'real') { txt = fmt(T.valueAt(state.a.times, ca.values, at)); }
         if (state.b) {
           var cb = T.column(state.b.table, name);
-          if (cb && cb.kind === 'real') { txt += ' / ' + fmt(T.valueAt(state.bShift, cb.values, state.cursor)); }
+          if (cb && cb.kind === 'real') { txt += ' / ' + fmt(T.valueAt(state.bShift, cb.values, at)); }
         }
         el.textContent = txt;
       });
@@ -1117,6 +1486,8 @@
     if (state.strips) { drawStrips(); }
     if (state.bus) { drawBus(); }
     updateReadouts();
+    updateReplay();
+    updateCluster();
   }
 
   var raf = 0;
@@ -1159,10 +1530,14 @@
       schedule();
     });
     c.addEventListener('pointerdown', function (ev) {
-      drag = { t: tAt(ev) };
+      drag = { t: tAt(ev), x: ev.clientX, y: ev.clientY };
       c.setPointerCapture(ev.pointerId);
     });
     function end() { drag = null; }
+    /* a click, not a drag, sets the play head (on the bus, a frame near the click then moves it to that frame) */
+    c.addEventListener('pointerup', function (ev) {
+      if (drag && Math.abs(ev.clientX - drag.x) <= 3 && Math.abs(ev.clientY - drag.y) <= 3) { setHead(tAt(ev), false); }
+    });
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('pointerleave', function () { if (!drag) { state.cursor = null; schedule(); } });
@@ -1182,6 +1557,9 @@
     else if (ev.key === '+' || ev.key === '=') { zoom(0.8, state.cursor === null ? mid : state.cursor); }
     else if (ev.key === '-') { zoom(1.25, state.cursor === null ? mid : state.cursor); }
     else if (ev.key === '0' || ev.key === 'Home') { state.view = state.full.slice(); }
+    else if (ev.key === ' ') { togglePlay(); }
+    else if (ev.key === ',') { stepFrame(-1); }
+    else if (ev.key === '.') { stepFrame(1); }
     else { return; }
     ev.preventDefault();
     schedule();
@@ -1225,26 +1603,16 @@
     var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
     if (dark && dark.addEventListener) { dark.addEventListener('change', schedule); }
 
-    function example(spec) {
-      return function () { clearAll(); state.offsetB = 0; $('offset').value = '0'; loadUrls(spec); };
-    }
-    $('ex-flywheel').addEventListener('click', example({ a: 'examples/flywheel.csv' }));
-    $('ex-hoist').addEventListener('click', example({ a: 'examples/hoist_step.csv', l: 'examples/hoist_step.layout.json' }));
-    $('ex-compare').addEventListener('click', example({ a: 'examples/flywheel.csv', b: 'examples/flywheel-heavier-load.csv' }));
-    $('ex-graded').addEventListener('click', example({ a: 'examples/flywheel.csv', v: 'examples/flywheel.verdicts.csv' }));
-    $('ex-failing').addEventListener('click', example({ a: 'examples/flywheel.csv', v: 'examples/flywheel-strict.verdicts.csv' }));
-    $('ex-bus').addEventListener('click', example({
-      a: 'examples/hoist_step.csv', l: 'examples/hoist_step.layout.json', v: 'examples/hoist_step.verdicts.csv',
-      f: 'examples/hoist_step.frames.csv', d: 'examples/open-crank.dbc'
-    }));
-    $('ex-corrupt').addEventListener('click', example({
-      a: 'examples/speed_command_corrupt.csv', l: 'examples/hoist_step.layout.json', v: 'examples/speed_command_corrupt.verdicts.csv',
-      f: 'examples/speed_command_corrupt.frames.csv', d: 'examples/open-crank.dbc'
-    }));
-    $('ex-dtc').addEventListener('click', example({
-      a: 'examples/engine_dtc_red_and_amber.csv', l: 'examples/hoist_step.layout.json', v: 'examples/engine_dtc_red_and_amber.verdicts.csv',
-      f: 'examples/engine_dtc_red_and_amber.frames.csv', d: 'examples/open-crank.dbc'
-    }));
+    /* the examples are named in the page (data-a, data-b, data-layout, data-verdicts, data-frames, data-dbc, data-head) */
+    Array.prototype.forEach.call(document.querySelectorAll('.examples button'), function (btn) {
+      btn.addEventListener('click', function () {
+        var d = btn.dataset;
+        clearAll(); state.offsetB = 0; $('offset').value = '0';
+        loadUrls({ a: d.a, b: d.b, l: d.layout, v: d.verdicts, f: d.frames, d: d.dbc }).then(function () {
+          if (d.head !== undefined) { setHead(Number(d.head), true); }
+        });
+      });
+    });
 
     var q = new URLSearchParams(location.search);
     if (q.get('a') || q.get('b') || q.get('layout') || q.get('verdicts') || q.get('frames')) {
@@ -1252,6 +1620,7 @@
         if (q.get('criterion')) { selectById(q.get('criterion')); }
         if (q.get('frame')) { selectFrameByLine(Number(q.get('frame'))); }
         if (q.get('latency') === '1' && state.bus) { state.showLatency = true; buildBusAgain(); }
+        if (q.get('head') !== null) { setHead(Number(q.get('head')), true); }
       });
     }
   }
