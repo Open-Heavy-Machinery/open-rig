@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # the open-crank commit the README's examples table names
-      OPEN_CRANK_COMMIT: d28fffb8631e85a62404a2fd54cb3f424af0bde9
+      OPEN_CRANK_COMMIT: 4d287e25abc374f2e753cfbddc13e3caa2d4afcc
     steps:
       - uses: actions/checkout@v4
       - name: examples/open-crank.dbc and examples/hoist_step.layout.json against open-crank

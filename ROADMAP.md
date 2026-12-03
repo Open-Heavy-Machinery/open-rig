@@ -7,7 +7,7 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.1** | Traces: one or two CSV files on a shared time axis, panels from a layout or from column units, A against B | done ([#1](https://github.com/Open-Heavy-Machinery/open-rig/pull/1)) |
 | **v0.2** | The acceptance oracle's verdicts over the trace | done ([#2](https://github.com/Open-Heavy-Machinery/open-rig/pull/2)) |
 | **v0.3** | The bus: a frame log next to the trace, decoded with a DBC; J1939 matching by PGN, BAM, DM1, TSC1 integrity | done ([#3](https://github.com/Open-Heavy-Machinery/open-rig/pull/3), tag `v0.3`) |
-| **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | in progress |
+| **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
 
 ## v0.4: the cluster strip
 
@@ -23,7 +23,7 @@ A strip of gauges and lamps over the plots: what an operator would see in the ca
 **Out of scope.** Anything live (a running simulator feeding the page, controls that drive it), the engine-angle view, and the cluster's behaviour with several engines beyond the source selector.
 
 **Exit criteria.**
-- [ ] 1. With `hoist_step`'s frame log and DBC, the strip shows engine speed, coolant and oil pressure by SPN, and a test checks that each value equals the DBC decode of the last frame at or before the play head.
-- [ ] 2. With `engine_dtc_red_and_amber`, the engine's row lights red stop and amber with both codes at frame 2874.
-- [ ] 3. A message silent for longer than 3 × its `GenMsgCycleTime` is marked stale (a test).
-- [ ] 4. No machine name appears in open-rig's code (a grep check in CI).
+- [x] 1. With `hoist_step`'s frame log and DBC, the strip shows engine speed, coolant and oil pressure by SPN, and a test checks that each value equals the DBC decode of the last frame at or before the play head. *`tests/examples.html`: 1101 values at 367 play heads.*
+- [x] 2. With `engine_dtc_red_and_amber`, the engine's row lights red stop and amber with both codes at frame 2874. *`tests/examples.html`, and CI's page load with `frame=2874`.*
+- [x] 3. A message silent for longer than 3 × its `GenMsgCycleTime` is marked stale (a test). *`tests/cluster.test.js`: EEC1, ET1 and DM1 at the boundary.*
+- [x] 4. No machine name appears in open-rig's code (a grep check in CI). *CI job `generic`.*
