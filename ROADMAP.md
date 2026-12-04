@@ -8,6 +8,8 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.2** | The acceptance oracle's verdicts over the trace | done ([#2](https://github.com/Open-Heavy-Machinery/open-rig/pull/2)) |
 | **v0.3** | The bus: a frame log next to the trace, decoded with a DBC; J1939 matching by PGN, BAM, DM1, TSC1 integrity | done ([#3](https://github.com/Open-Heavy-Machinery/open-rig/pull/3), tag `v0.3`) |
 | **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
+| *not numbered* | The engine-angle view: crank, cam and the injection pulses over 720° | *(planned)* |
+| *not numbered* | The machine's kinematic view, with open-crank v0.9 | *(planned)* |
 
 ## v0.4: the cluster strip
 
@@ -27,3 +29,13 @@ A strip of gauges and lamps over the plots: what an operator would see in the ca
 - [x] 2. With `engine_dtc_red_and_amber`, the engine's row lights red stop and amber with both codes at frame 2874. *`tests/examples.html`, and CI's page load with `frame=2874`.*
 - [x] 3. A message silent for longer than 3 × its `GenMsgCycleTime` is marked stale (a test). *`tests/cluster.test.js`: EEC1, ET1 and DM1 at the boundary.*
 - [x] 4. No machine name appears in open-rig's code (a grep check in CI). *CI job `generic`.*
+
+## Toward the family's v1.0 *(planned)*
+
+The family's v1.0 (open-crank's [ROADMAP](https://github.com/Open-Heavy-Machinery/open-crank/blob/main/ROADMAP.md), decided on 2026-12-05) puts your firmware at Level 1 and Level 2 in the loop at once, and shows the machine's kinematic view at the same time as the cluster and the other views. open-rig draws those views from the family's own plant. They have no numbers yet, and each needs its own design.
+
+- **The engine-angle view:** crank, cam and the six injection pulses over 720°, for an ECU at Level 1 or Level 2. First to decide: in which file the Level 2 captures reach open-rig.
+- **The machine's kinematic view,** with open-crank v0.9 (the crane's kinematics in its C plant: boom, slew, hook). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
+
+**After the family's v1.0:** a 3D engine (MuJoCo first) may draw the machine too, first only as a viewer and then in co-simulation. That work lives in open-crank and in separate repositories. The cluster reads the bus, so it does not depend on who draws the machine.
+
