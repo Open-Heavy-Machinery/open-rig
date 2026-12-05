@@ -9,7 +9,7 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.3** | The bus: a frame log next to the trace, decoded with a DBC; J1939 matching by PGN, BAM, DM1, TSC1 integrity | done ([#3](https://github.com/Open-Heavy-Machinery/open-rig/pull/3), tag `v0.3`) |
 | **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
 | *not numbered* | The engine-angle view: crank, cam and the injection pulses over 720° | *(planned)* |
-| *not numbered* | The machine's kinematic view, with open-crank v0.9 | *(planned)* |
+| *not numbered* | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | *(planned)* |
 
 ## v0.4: the cluster strip
 
@@ -35,7 +35,34 @@ A strip of gauges and lamps over the plots: what an operator would see in the ca
 The family's v1.0 (open-crank's [ROADMAP](https://github.com/Open-Heavy-Machinery/open-crank/blob/main/ROADMAP.md), decided on 2026-12-05) puts your firmware at Level 1 and Level 2 in the loop at once, and shows the machine's kinematic view at the same time as the cluster and the other views. open-rig draws those views from the family's own plant. They have no numbers yet, and each needs its own design.
 
 - **The engine-angle view:** crank, cam and the six injection pulses over 720°, for an ECU at Level 1 or Level 2. First to decide: in which file the Level 2 captures reach open-rig.
-- **The machine's kinematic view,** with open-crank v0.9 (the crane's kinematics in its C plant: boom, slew, hook). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
+- **The machine's kinematic view,** with open-crank v0.9 (specified on 2026-12-06; see below). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
+
+## The machine's kinematic view *(planned)*
+
+A side and a top view of the machine at the play head, drawn as a chain of joints. open-rig knows joints, not machines: open-crank v0.9's crane is the first chain, and it must be describable without a word of crane in open-rig's code.
+
+**What it reads.**
+- **The trace:** one column per joint. For open-crank's `crane` these are the slew angle, the luffing angle, the boom length and the rope paid out, with the radius and the hook height beside them as a check.
+- **A `kinematics` block in the application's layout** (as the `cluster` block is): a list of links from a fixed base. Each link has a kind, its column, its unit and its fixed offsets:
+  - `revolute` about the vertical axis (slew);
+  - `revolute` about a horizontal axis (luffing);
+  - `prismatic` along the last link (telescoping);
+  - `rope`, a vertical segment hanging from the end, with the count of falls given by a column or a constant.
+- An optional marker per link from a 0/1 or state column, for example the load moment limiter's state shown on the boom. Keys open-rig does not know are ignored, as everywhere in the layout.
+
+**In scope.**
+- The two views follow the play head and Play.
+- With trace B loaded, its chain is drawn dashed over A's.
+- A column the block names that the trace does not have is reported and the chain is not drawn.
+- Lengths are drawn to scale, with a scale bar.
+
+**Out of scope.** 3D, meshes, sway, anything live, and the engine-angle view.
+
+**Exit criteria.**
+- [ ] 1. With an open-crank `crane` trace and its layout, the hook's position drawn at the play head equals the one computed from the trace's own radius and hook-height columns, within a pixel, at every row of the example (a test).
+- [ ] 2. A layout naming a missing column reports it and draws no chain (a test).
+- [ ] 3. No machine name appears in open-rig's code (CI's `generic` job, extended to the new files).
+- [ ] 4. open-crank's layout with its `kinematics` block and a `crane` trace are copied into `examples/` at an open-crank commit, as `hoist_step` is.
 
 **After the family's v1.0:** a 3D engine (MuJoCo first) may draw the machine too, first only as a viewer and then in co-simulation. That work lives in open-crank and in separate repositories. The cluster reads the bus, so it does not depend on who draws the machine.
 
