@@ -10,6 +10,7 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
 | *not numbered* | The engine-angle view: crank, cam and the injection pulses over 720° | *(planned)* |
 | **v0.5** | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | done ([#9](https://github.com/Open-Heavy-Machinery/open-rig/pull/9)) |
+| **v0.6** | The kinematic view in 3D, with primitive shapes, and live from a running bench through open-tick's bridge (Track V) | *(planned)*, deferred until after open-crane v0.1 (the maintainer, 2026-12-07) |
 
 ## v0.4: the cluster strip
 
@@ -65,4 +66,7 @@ A side and a top view of the machine at the play head, drawn as a chain of joint
 - [x] 4. open-crank's layout with its `kinematics` block and a `crane` trace are copied into `examples/` at an open-crank commit, as `hoist_step` is. *`examples/movements_light.layout.json` (open-crank's `viewer-crane.json`, compared byte for byte by CI's `examples` job) and `examples/movements_light.csv`, at open-crank `5bc0c0b`.*
 
 **After the family's v1.0:** a 3D engine (MuJoCo first) may draw the machine too, first only as a viewer and then in co-simulation. That work lives in open-crank and in separate repositories. The cluster reads the bus, so it does not depend on who draws the machine.
+
+- **First, MuJoCo (planned on 2026-12-07):** [open-crane](https://github.com/Open-Heavy-Machinery/open-crane) v0.1 poses its MuJoCo crane from open-crank's crane, live from the bus or from a trace (its [ROADMAP](https://github.com/Open-Heavy-Machinery/open-crane/blob/main/ROADMAP.md)). open-rig does not change for it.
+- **Then, v0.6, deferred and not dropped (the maintainer, 2026-12-07):** the kinematic view in 3D with primitive shapes (cylinders, boxes, the rope), still from the layout's `kinematics` block and with no machine name in open-rig's code, and a live source: a small bridge from open-tick that reads the bus of a running bench and serves the page on `localhost` (Track V). It needs its own design: the transport, its versioned contract, and its clock. It runs in a browser, which MuJoCo does not.
 
