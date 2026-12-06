@@ -2,7 +2,7 @@
 
 A viewer for [open-tick](https://github.com/Open-Heavy-Machinery/open-tick) traces: open one or two CSV files, plot them on a shared time axis and compare them, see where each acceptance criterion passed or failed, see the CAN frames of the run, decoded, and see the machine move as a chain of joints. Part of [Open Heavy Machinery](https://open-heavy-machinery.github.io).
 
-**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included); v0.4 adds the cluster strip, what the cab's instrument cluster shows, read from the bus, and a play head to replay the run; the kinematic view draws the machine from its trace as a chain of joints described by the application's layout.** It is still a static page. Everything marked *(planned)* does not exist yet; the milestones are in [ROADMAP.md](ROADMAP.md).
+**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included); v0.4 adds the cluster strip, what the cab's instrument cluster shows, read from the bus, and a play head to replay the run; v0.5 adds the kinematic view, which draws the machine from its trace as a chain of joints described by the application's layout.** It is still a static page. Everything marked *(planned)* does not exist yet; the milestones are in [ROADMAP.md](ROADMAP.md).
 
 It runs in the browser. No file is uploaded and nothing is installed: one HTML page, plain JavaScript, no external scripts or fonts.
 
