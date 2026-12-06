@@ -9,7 +9,7 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.3** | The bus: a frame log next to the trace, decoded with a DBC; J1939 matching by PGN, BAM, DM1, TSC1 integrity | done ([#3](https://github.com/Open-Heavy-Machinery/open-rig/pull/3), tag `v0.3`) |
 | **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
 | *not numbered* | The engine-angle view: crank, cam and the injection pulses over 720° | *(planned)* |
-| *not numbered* | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | done (#9) |
+| **v0.5** | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | done ([#9](https://github.com/Open-Heavy-Machinery/open-rig/pull/9)) |
 
 ## v0.4: the cluster strip
 
@@ -37,7 +37,7 @@ The family's v1.0 (open-crank's [ROADMAP](https://github.com/Open-Heavy-Machiner
 - **The engine-angle view:** crank, cam and the six injection pulses over 720°, for an ECU at Level 1 or Level 2. First to decide: in which file the Level 2 captures reach open-rig.
 - **The machine's kinematic view,** with open-crank v0.9 (specified on 2026-12-06, done in #9; see below). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
 
-## The machine's kinematic view
+## v0.5: the machine's kinematic view
 
 A side and a top view of the machine at the play head, drawn as a chain of joints. open-rig knows joints, not machines: open-crank v0.9's crane is the first chain, and it must be describable without a word of crane in open-rig's code.
 
