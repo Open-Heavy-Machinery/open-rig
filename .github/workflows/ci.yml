@@ -48,6 +48,8 @@ jobs:
     env:
       # the open-crank commit the README's examples table names
       OPEN_CRANK_COMMIT: 486db747f7c55b205bc883ed3becb341cf096eed
+      # the commit of open-crank's crane layout (viewer-crane.json, v0.9), which the README's table names too
+      OPEN_CRANK_CRANE_COMMIT: 5bc0c0b272437f750f9f623e00133b8a04e9ba2d
     steps:
       - uses: actions/checkout@v4
       - name: examples/open-crank.dbc and examples/hoist_step.layout.json against open-crank
@@ -59,6 +61,12 @@ jobs:
           cmp /tmp/viewer.json examples/hoist_step.layout.json || { echo "FAIL: examples/hoist_step.layout.json differs from open-crank's viewer.json"; exit 1; }
           grep -q "open-crank \`${OPEN_CRANK_COMMIT:0:7}\`" README.md || { echo "FAIL: the README does not name open-crank ${OPEN_CRANK_COMMIT:0:7}"; exit 1; }
           echo "ok: both byte for byte at open-crank ${OPEN_CRANK_COMMIT:0:7}"
+      - name: examples/movements_light.layout.json against open-crank's viewer-crane.json
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/Open-Heavy-Machinery/open-crank/$OPEN_CRANK_CRANE_COMMIT/viewer-crane.json" -o /tmp/viewer-crane.json
+          cmp /tmp/viewer-crane.json examples/movements_light.layout.json || { echo "FAIL: examples/movements_light.layout.json differs from open-crank's viewer-crane.json"; exit 1; }
+          grep -q "open-crank \`${OPEN_CRANK_CRANE_COMMIT:0:7}\`" README.md || { echo "FAIL: the README does not name open-crank ${OPEN_CRANK_CRANE_COMMIT:0:7}"; exit 1; }
+          echo "ok: byte for byte at open-crank ${OPEN_CRANK_CRANE_COMMIT:0:7}"
 
   page:
     name: the page loads an example and draws it
@@ -139,3 +147,25 @@ jobs:
           echo "$dom" | grep -q 'class="message error"' && { echo "FAIL: the page shows an error"; exit 1; }
           echo "$dom" | grep -q 'aria-label="Bus: 8849 frames in' || { echo "FAIL: no bus panel"; exit 1; }
           echo "ok: the bus alone"
+      - name: Serve and load a crane's trace with its joint chain (the kinematic view)
+        run: |
+          python3 -m http.server 8770 --bind 127.0.0.1 >/dev/null 2>&1 &
+          sleep 1
+          dom=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
+            "http://127.0.0.1:8770/index.html?a=examples/movements_light.csv&layout=examples/movements_light.layout.json&head=26" 2>/dev/null)
+          echo "$dom" | grep -o 'movements_light.csv · 3600 rows · [0-9]* columns' || { echo "FAIL: the trace did not load"; exit 1; }
+          echo "$dom" | grep -q 'class="message error"' && { echo "FAIL: the page shows an error"; exit 1; }
+          sec=$(echo "$dom" | tr -d '\n' | grep -o '<section id="kinematics".*</section>' | sed 's#</section>.*#</section>#')
+          [ "$(echo "$sec" | grep -o '<canvas' | wc -l)" -eq 2 ] || { echo "FAIL: expected the side and top views"; exit 1; }
+          echo "$sec" | grep -o '<p class="kin-text">A: end at 6.52 m out, 20.02 m up (the trace: 6.51, 20.02)</p>' || { echo "FAIL: the chain's end at 26 s"; exit 1; }
+          echo "ok: the side and top views at 26 s"
+      - name: Serve and load a layout whose chain names columns the trace lacks
+        run: |
+          python3 -m http.server 8771 --bind 127.0.0.1 >/dev/null 2>&1 &
+          sleep 1
+          dom=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
+            "http://127.0.0.1:8771/index.html?a=examples/hoist_step.csv&layout=examples/movements_light.layout.json" 2>/dev/null)
+          sec=$(echo "$dom" | tr -d '\n' | grep -o '<section id="kinematics".*</section>' | sed 's#</section>.*#</section>#')
+          echo "$sec" | grep -q 'Trace A has no column ".*": no chain is drawn.' || { echo "FAIL: the missing columns are not reported"; exit 1; }
+          echo "$sec" | grep -q '<canvas' && { echo "FAIL: a chain is drawn without its columns"; exit 1; }
+          echo "ok: missing columns reported, no chain drawn"

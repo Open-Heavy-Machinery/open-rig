@@ -7,6 +7,7 @@
   var DB = window.RigDbc;
   var J = window.RigJ1939;
   var C = window.RigCluster;
+  var K = window.RigKinematics;
   var SPEEDS = [1, 2, 4];
   var LANE_H = 26;
   var LAT_H = 64;
@@ -25,7 +26,8 @@
     layout: null, hidden: {}, view: null, full: null, cursor: null, offsetB: 0, plots: [], strips: null,
     frames: null, framesName: '', dbc: null, dbcName: '', bus: null, lanes: null, analysis: null, selFrame: null,
     showLatency: false,
-    head: null, playing: false, speed: 1, clusterCfg: null, cluster: null, clusterSource: null, clusterUi: null, replayUi: null
+    head: null, playing: false, speed: 1, clusterCfg: null, cluster: null, clusterSource: null, clusterUi: null, replayUi: null,
+    kinCfg: null, kin: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -265,8 +267,11 @@
     if (state.layout.states.length > 0) { host.appendChild(buildStrips()); }
     state.clusterCfg = C.parseConfig(state.layoutRaw ? state.layoutRaw.cluster : undefined);
     warnings = warnings.concat(state.clusterCfg.warnings);
+    state.kinCfg = K.parseConfig(state.layoutRaw ? state.layoutRaw.kinematics : undefined);
+    warnings = warnings.concat(state.kinCfg.warnings);
     buildReplay();
     buildCluster();
+    buildKinematics();
     buildCompare();
     buildVerdictList();
     if (warnings.length > 0) { message('Layout: ' + warnings.join('; '), false); }
@@ -1187,6 +1192,162 @@
     });
   }
 
+  /* ------------------------------------------------------------ kinematic view */
+
+  var KIN_W = K.VIEW_W, KIN_H = K.VIEW_H;
+
+  /* A trace's value of `name` at row i: a number, a string for a text column, NaN for a gap or no such column. */
+  function rowValue(trace, i, name) {
+    var col = T.column(trace.table, name);
+    if (!col || i < 0 || i >= trace.times.length) { return NaN; }
+    if (col.kind === 'real') { return col.values[i]; }
+    if (col.kind === 'text') { return col.values[i]; }
+    return NaN;
+  }
+
+  /* The side and top views of the layout's joint chain at the play head, from trace A and, dashed, trace B. */
+  function buildKinematics() {
+    var host = $('kinematics');
+    host.textContent = '';
+    state.kin = null;
+    var cfg = state.kinCfg;
+    if (!cfg || !cfg.present) { host.hidden = true; return; }
+    host.hidden = false;
+    var h = document.createElement('h3');
+    h.textContent = cfg.chain ? cfg.chain.title + ', from the trace' : 'Kinematic view';
+    host.appendChild(h);
+    if (!cfg.chain) { clusterNote(host, 'The layout\'s kinematics block is not usable: ' + cfg.warnings.join('; ') + '.'); return; }
+    if (!state.a) { clusterNote(host, 'No trace: the chain is drawn from trace A\'s columns.'); return; }
+    var chain = cfg.chain;
+    var missA = K.missingColumns(chain, allNames(state.a.table));
+    if (missA.length > 0) {
+      clusterNote(host, 'Trace A has no column ' + missA.map(function (n) { return '"' + n + '"'; }).join(', ') + ': no chain is drawn.');
+      return;
+    }
+    var withB = !!state.b;
+    if (withB) {
+      var missB = K.missingColumns(chain, allNames(state.b.table));
+      if (missB.length > 0) {
+        clusterNote(host, 'Trace B has no column ' + missB.map(function (n) { return '"' + n + '"'; }).join(', ') + ': only A\'s chain is drawn.');
+        withB = false;
+      }
+    }
+    var traces = [state.a].concat(withB ? [state.b] : []);
+    var b = { rMin: 0, rMax: 0, zMin: 0, zMax: 0, reach: 0 };
+    traces.forEach(function (tr) {
+      var e = K.extent(chain, tr.times.length, function (i, n) { return rowValue(tr, i, n); });
+      b = { rMin: Math.min(b.rMin, e.rMin), rMax: Math.max(b.rMax, e.rMax), zMin: Math.min(b.zMin, e.zMin),
+        zMax: Math.max(b.zMax, e.zMax), reach: Math.max(b.reach, e.reach) };
+    });
+    var row = document.createElement('div');
+    row.className = 'kin-views';
+    function view(label) {
+      var fig = document.createElement('figure');
+      fig.className = 'kin-view';
+      var c = document.createElement('canvas');
+      c.setAttribute('role', 'img');
+      var cap = document.createElement('figcaption');
+      cap.textContent = label;
+      fig.appendChild(c); fig.appendChild(cap);
+      row.appendChild(fig);
+      return c;
+    }
+    var side = view('Side, in the plane of the last heading');
+    var top = view('Top');
+    host.appendChild(row);
+    var text = document.createElement('p');
+    text.className = 'kin-text';
+    host.appendChild(text);
+    state.kin = { chain: chain, bounds: b, maps: K.views(b, KIN_W, KIN_H), side: side, top: top, text: text, withB: withB };
+  }
+
+  /* The pose of one trace at the play head: the row at or before it (B shifted by its offset). */
+  function poseAt(trace, shift) {
+    var i = T.indexAt(trace.times, state.head - shift);
+    if (i < 0) { return null; }
+    var get = function (n) { return rowValue(trace, i, n); };
+    var p = K.pose(state.kin.chain, get);
+    if (p) { p.get = get; }
+    return p;
+  }
+
+  function updateKinematics() {
+    var k = state.kin;
+    if (!k || state.head === null) { return; }
+    var pa = poseAt(state.a, 0);
+    var pb = k.withB ? poseAt(state.b, state.offsetB) : null;
+    var dpr = window.devicePixelRatio || 1;
+    [['side', k.side, k.maps.side], ['top', k.top, k.maps.top]].forEach(function (v) {
+      var c = v[1], map = v[2];
+      c.width = Math.round(KIN_W * dpr); c.height = Math.round(KIN_H * dpr);
+      c.style.width = KIN_W + 'px'; c.style.height = KIN_H + 'px';
+      var ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, KIN_W, KIN_H);
+      var muted = css('--muted');
+      ctx.strokeStyle = css('--hairline');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (v[0] === 'side') {
+        var g0 = map.px(Math.min(k.bounds.rMin, 0) - 1e3, 0), g1 = map.px(Math.max(k.bounds.rMax, 0) + 1e3, 0);
+        ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); /* the ground */
+      } else {
+        var o = map.px(0, 0);
+        ctx.arc(o[0], o[1], k.bounds.reach * map.scale, 0, 2 * Math.PI); /* the largest reach */
+      }
+      ctx.stroke();
+      if (pb) { drawChain(ctx, map, v[0], pb, true); }
+      if (pa) { drawChain(ctx, map, v[0], pa, false); }
+      var bar = K.scaleBar(map.scale, KIN_W / 4);
+      ctx.strokeStyle = muted; ctx.fillStyle = muted; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(KIN_W - 12 - bar.px, KIN_H - 10); ctx.lineTo(KIN_W - 12, KIN_H - 10); ctx.stroke();
+      ctx.font = '11px ' + css('--mono');
+      ctx.textAlign = 'right';
+      ctx.fillText(bar.metres + ' m', KIN_W - 12, KIN_H - 14);
+      v[1].setAttribute('aria-label', (v[0] === 'side' ? 'Side' : 'Top') + ' view of the chain at ' + state.head.toFixed(3) + ' s');
+    });
+    k.text.textContent = describePose('A', pa, k.chain) + (k.withB ? ' · ' + describePose('B', pb, k.chain) : '');
+  }
+
+  function describePose(tag, p, chain) {
+    if (!p) { return tag + ': no pose at the play head (a gap or before the trace)'; }
+    var end = p.points[p.points.length - 1];
+    var s = tag + ': end at ' + end.r.toFixed(2) + ' m out, ' + end.z.toFixed(2) + ' m up';
+    if (chain.check) {
+      var r = p.get(chain.check.radius), z = p.get(chain.check.height);
+      if (typeof r === 'number' && typeof z === 'number' && isFinite(r) && isFinite(z)) {
+        s += ' (the trace: ' + r.toFixed(2) + ', ' + z.toFixed(2) + ')';
+      }
+    }
+    if (p.marks.length > 0) { s += '; ' + p.marks.map(function (m) { return m.label + ' ' + (typeof m.value === 'number' ? fmtValue(m.value) : m.value); }).join(', '); }
+    return s;
+  }
+
+  function drawChain(ctx, map, which, p, dashed) {
+    var at = function (q) { return which === 'side' ? map.px(q.r, q.z) : map.px(q.x, q.y); };
+    var text = css('--text'), muted = css('--muted');
+    var marked = {};
+    p.marks.forEach(function (m) { marked[m.link] = m; });
+    ctx.setLineDash(dashed ? [6, 4] : []);
+    for (var i = 1; i < p.points.length; i++) {
+      var a = at(p.points[i - 1]), b = at(p.points[i]);
+      var q = p.points[i];
+      var link = q.link >= 0 ? state.kin.chain.links[q.link] : null;
+      var rope = link && link.kind === 'rope' && !q.fixed;
+      ctx.strokeStyle = marked[q.link] && !q.fixed ? FAIL_COLOR : (rope || q.fixed ? muted : text);
+      ctx.lineWidth = rope ? 1 : q.fixed ? 2 : 4;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    p.points.forEach(function (q, j) {
+      var c = at(q);
+      var end = j === p.points.length - 1;
+      ctx.fillStyle = end ? css('--accent') : text;
+      if (end) { ctx.fillRect(c[0] - 4, c[1] - 4, 8, 8); }
+      else { ctx.beginPath(); ctx.arc(c[0], c[1], 2.5, 0, 2 * Math.PI); ctx.fill(); }
+    });
+  }
+
   /* A round gauge: a 240° scale with its red zone, ticks and a needle; grey and dashed when stale. Imitates no maker.
    * The value itself is the caption's text, under the gauge. */
   function drawGauge(c, g, r) {
@@ -1488,6 +1649,7 @@
     updateReadouts();
     updateReplay();
     updateCluster();
+    updateKinematics();
   }
 
   var raf = 0;
