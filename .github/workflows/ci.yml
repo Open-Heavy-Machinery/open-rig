@@ -47,9 +47,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # the open-crank commit the README's examples table names
-      OPEN_CRANK_COMMIT: 486db747f7c55b205bc883ed3becb341cf096eed
-      # the commit of open-crank's crane layout (viewer-crane.json, v0.9), which the README's table names too
-      OPEN_CRANK_CRANE_COMMIT: 5bc0c0b272437f750f9f623e00133b8a04e9ba2d
+      OPEN_CRANK_COMMIT: 219317cb0994b9b4f648f8b8d3dcb7b68519153f
+      # the commit of open-crank's crane layout (viewer-crane.json): v0.9.0, as above
+      OPEN_CRANK_CRANE_COMMIT: 219317cb0994b9b4f648f8b8d3dcb7b68519153f
     steps:
       - uses: actions/checkout@v4
       - name: examples/open-crank.dbc and examples/hoist_step.layout.json against open-crank
@@ -106,7 +106,7 @@ jobs:
           dom=$(google-chrome --headless=new --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
             "http://127.0.0.1:8767/index.html?a=examples/speed_command_corrupt.csv&layout=examples/hoist_step.layout.json&verdicts=examples/speed_command_corrupt.verdicts.csv&frames=examples/speed_command_corrupt.frames.csv&dbc=examples/open-crank.dbc&frame=2837" 2>/dev/null)
           echo "$dom" | grep -o 'speed_command_corrupt.frames.csv · 8849 frames · bus_clock=sim' || { echo "FAIL: the frame log did not load"; exit 1; }
-          echo "$dom" | grep -o 'open-crank.dbc · 22 messages · J1939' || { echo "FAIL: the DBC did not load"; exit 1; }
+          echo "$dom" | grep -o 'open-crank.dbc · 25 messages · J1939' || { echo "FAIL: the DBC did not load"; exit 1; }
           echo "$dom" | grep -q 'class="message error"' && { echo "FAIL: the page shows an error"; exit 1; }
           echo "$dom" | grep -q '<h4>Frame (line 2837 of speed_command_corrupt.frames.csv)</h4>' || { echo "FAIL: frame 2837 is not selected"; exit 1; }
           echo "$dom" | grep -q '<td>checksum (SPN 4207)</td><td>0, wrong: J1939-71 gives 14</td>' || { echo "FAIL: the corrupted TSC1's checksum is not flagged"; exit 1; }
