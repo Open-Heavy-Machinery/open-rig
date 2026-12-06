@@ -1,8 +1,8 @@
 # open-rig
 
-A viewer for [open-tick](https://github.com/Open-Heavy-Machinery/open-tick) traces: open one or two CSV files, plot them on a shared time axis and compare them, see where each acceptance criterion passed or failed, and see the CAN frames of the run, decoded. Part of [Open Heavy Machinery](https://open-heavy-machinery.github.io).
+A viewer for [open-tick](https://github.com/Open-Heavy-Machinery/open-tick) traces: open one or two CSV files, plot them on a shared time axis and compare them, see where each acceptance criterion passed or failed, see the CAN frames of the run, decoded, and see the machine move as a chain of joints. Part of [Open Heavy Machinery](https://open-heavy-machinery.github.io).
 
-**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included); v0.4 adds the cluster strip, what the cab's instrument cluster shows, read from the bus, and a play head to replay the run.** It is still a static page. Everything marked *(planned)* does not exist yet; the milestones are in [ROADMAP.md](ROADMAP.md).
+**Status: pre-alpha. v0.2 draws the acceptance oracle's verdicts over the trace; v0.3 shows the bus: a frame log next to the trace, decoded with a DBC (J1939 included); v0.4 adds the cluster strip, what the cab's instrument cluster shows, read from the bus, and a play head to replay the run; the kinematic view draws the machine from its trace as a chain of joints described by the application's layout.** It is still a static page. Everything marked *(planned)* does not exist yet; the milestones are in [ROADMAP.md](ROADMAP.md).
 
 It runs in the browser. No file is uploaded and nothing is installed: one HTML page, plain JavaScript, no external scripts or fonts.
 
@@ -23,6 +23,7 @@ Choose or drop a trace as **A**, and optionally another as **B** (drawn dashed).
 - With a **frame log** (and optionally a **DBC**), a bus panel appears under the criteria: one lane per message, source and direction, on the same axis and cursor as the plots. Choose a frame to decode it (see [The bus](#the-bus)).
 - A **click** on any plot sets the **play head**, which stays where it was put. **Play** moves it at 1×, 2× or 4× real time, *frame* steps one frame of the bus (one row of the trace without a frame log), and *next DM1 change* jumps to the next change of any source's lamps or trouble codes. With the plots focused: space, comma and period. The legends show the values at the play head when the pointer is not over a plot.
 - With a frame log, a J1939 DBC and a layout with a `cluster` block, the **cluster** shows gauges and lamps at the play head (see [The cluster](#the-cluster)).
+- With a layout that has a `kinematics` block, the **kinematic view** draws the machine as a chain of joints from the side and from above, at the play head (see [The kinematic view](#the-kinematic-view)).
 - Links can name the files: `index.html?a=examples/hoist_step.csv&layout=examples/hoist_step.layout.json` (`a`, `b`, `layout`, `verdicts`, `frames` and `dbc`; same-origin, or a server that allows it). `criterion=F1` selects a criterion once loaded, `frame=2837` the frame on that line of the frame log (and puts the play head on it), `head=8.11` puts the play head at that time, and `latency=1` shows the latency strip.
 
 ## What it reads
@@ -94,6 +95,32 @@ The scales are the application's: a DBC's ranges are the encoding's, not the mac
 
 *The cluster at frame 2874 of `engine_dtc_red_and_amber` (the example "two engine faults"); [the same in the dark theme](docs/cluster-dark.png).*
 
+### The kinematic view
+
+The kinematic view draws the machine at the play head as a chain of joints, from the side and from above. **It reads the trace only**, one column per joint, and the chain is described by the layout's `kinematics` block: open-rig knows joints, not machines. Lengths are to scale, with a scale bar, and the scale stays fixed over the run. With trace B loaded, B's chain is drawn dashed over A's.
+
+```json
+"kinematics": {
+  "title": "Crane",
+  "links": [
+    { "kind": "revolute", "axis": "vertical", "column": "crane.slew_deg", "unit": "deg" },
+    { "kind": "revolute", "axis": "horizontal", "column": "crane.luff_deg", "unit": "deg", "offset_m": [-1, 3] },
+    { "kind": "prismatic", "column": "crane.boom_m", "unit": "m",
+      "marker": { "column": "crane.lmb_pct", "from": 90, "label": "load moment %" } },
+    { "kind": "rope", "column": "crane.rope_m", "unit": "m", "falls": "crane.reeving" }
+  ],
+  "check": { "radius": "crane.radius_m", "height": "crane.hook_m" }
+}
+```
+
+- **Links,** in order from a fixed base: a `revolute` about the vertical axis turns the heading; a `revolute` about a horizontal axis raises the elevation; a `prismatic` link extends along the heading and elevation; a `rope` hangs straight down from the end, its length over its falls (a column or a number). Units are `deg` or `rad`, `m` or `mm`.
+- **`offset_m`:** `[along, up]`, a fixed step before the link's joint, along the heading and up (above: the boom's pivot is 1 m behind the slewing axis and 3 m up).
+- **`marker`:** draws the link in red while its column is at least `from`, or, without `from`, while it is not 0 (a 0/1 column) or not empty and not `0` (a state column).
+- **`check`:** columns with the chain end's horizontal distance from the base axis and its height, as the application computed them. They are shown next to the drawn end, as a check of the layout.
+- A column the block names that the trace does not have is reported, and no chain is drawn. Keys open-rig does not know are ignored.
+
+The side view is drawn in the plane of the last heading, with the ground at height 0; the top view has a circle at the largest reach in the run.
+
 ### Layouts
 
 A **layout** is a small JSON file that says which columns go in which panel. It belongs to the application, next to its scenarios, not to open-rig. [`examples/hoist_step.layout.json`](examples/hoist_step.layout.json) is open-crank's:
@@ -113,7 +140,7 @@ A column the layout names that the trace does not have is reported and skipped. 
 
 ## What it does not do
 
-- **It does not show the machine move.** No model in the family has kinematics yet (open-crank is an engine and a hydraulic pump). Kinematic views *(planned)* come when a machine that has them exists.
+- **The kinematic view is a stick drawing:** joints from a fixed base, in two flat views. No 3D, no meshes, no sway, nothing the trace does not hold.
 - **No live view yet.** *(planned)* A WebSocket view, fed by a small bridge from a running simulator. The bus view and the cluster replay recorded frame logs only; the cluster has no controls that drive anything.
 - **No J1939 transport beyond BAM.** RTS/CTS transfers are not reassembled, and SPNs are shown by number, not by name.
 - **The cluster does not read the governor's state** (normal, limp, trip): it is not on the bus. The trace's state strips show it.
@@ -137,6 +164,8 @@ A column the layout names that the trace does not have is reported and skipped. 
 | `engine_dtc_red_and_amber.csv`, `.frames.csv`, `.verdicts.csv` | open-crank's `scenarios/engine_dtc_red_and_amber.csv` at open-crank `bc8ea3b`: the trace and the frames from one run of `open-crank-run --trace … --frames …`, the verdicts from `open-crank-accept-loop --verdicts …` (6 of 6 PASS). From 8 s the engine has two faults, so its DM1 carries two codes, is 10 bytes long and travels as a BAM: a TP.CM and two TP.DT, 50 ms apart, once a second. Choose a TP.DT (for example `frame=2874`) to see the DM1 reassembled: red stop and amber warning lamps on, SPN 100 FMI 1 and SPN 110 FMI 16. The last TP.CM, at 14.00 s, is the run's last step: its packets were never sent, so it is shown as incomplete |
 | `open-crank.dbc` | open-crank's bus dictionary, `open-crank.dbc` at open-crank `486db74` (`v0.7.0`), byte for byte: with the `SPN` signal attributes, the controller's own DM1 (`DM1_MC`, from 0x27), J1939-81's address claims (v0.5), the two-stroke's `OC_ME_*` messages (v0.6) and the power management interface `OC_EP_*` (v0.7), none of which the example frame logs, older, carry |
 | `hoist_step.layout.json` | open-crank's `viewer.json` at the same commit, byte for byte, with its `cluster` block |
+| `movements_light.csv` | open-crank's `scenarios/crane/movements_light.csv` (v0.9, machine `crane`) at open-crank `5bc0c0b`, from `open-crank-run --machine crane --trace …`: each of the crane's four movements in turn, with a light hook |
+| `movements_light.layout.json` | open-crank's `viewer-crane.json` at open-crank `5bc0c0b`, byte for byte, with its `kinematics` block |
 
 The trace (`open-crank-run`) and the frames (`open-crank-accept-loop`) come from two runners on the same in-memory loop and scenario. They are the same run: the requested speed of every TSC1 in the frame log equals the trace's `mc_request_rpm` at the same `t_s` (2351 of 2351 in `hoist_step`, 1649 of 1649 intact TSC1 in `speed_command_corrupt`). `hoist_step.csv` is byte-identical to the one at that commit. `engine_dtc_red_and_amber` needs no such check: since open-crank `bc8ea3b` (#41), `open-crank-run --frames` writes the trace and the frames in the same run (`source=open-crank-run` in the frame log's header).
 
@@ -148,7 +177,7 @@ python3 -m http.server 8000 &      # tests/examples.html fetches the examples
 google-chrome --headless=new --no-sandbox --virtual-time-budget=10000 --dump-dom http://localhost:8000/tests/examples.html | grep -E "PASS|FAIL"
 ```
 
-`src/trace.js`, `src/framelog.js`, `src/dbc.js`, `src/j1939.js` and `src/cluster.js` have no DOM, and are what the tests cover: the trace, verdict and frame log readers, the DBC reader and decoder (Intel and Motorola, signed, 32 bits, signal attributes), the J1939 layer (identifiers, PGN matching, BAM reassembly and its failures, DM1, the TSC1 checksum and counter, checked against open-crank's own frames), and the cluster (gauges by SPN and source, "not available", stale values and lamps, DM1 rows per source from single frames and BAM, the next DM1 change). `tests/examples.html` checks the cluster against the examples: every gauge of `hoist_step` against a slow, independent decode of the frame log at hundreds of play head positions, and the engine's lamps and codes at frame 2874 of `engine_dtc_red_and_amber`. CI runs both, checks that `src/` names no machine or application, and loads the page five times to check that it draws: the hoist step with its layout, where the cluster says "no bus"; the flywheel with a verdict file in which one criterion fails; a corrupted TSC1 chosen on the bus and decoded with open-crank's DBC; a DM1 reassembled from a BAM, with its two trouble codes, and the cluster's lamps and gauges at that frame; and a frame log on its own.
+`src/trace.js`, `src/framelog.js`, `src/dbc.js`, `src/j1939.js`, `src/cluster.js` and `src/kinematics.js` have no DOM, and are what the tests cover: the trace, verdict and frame log readers, the DBC reader and decoder (Intel and Motorola, signed, 32 bits, signal attributes), the J1939 layer (identifiers, PGN matching, BAM reassembly and its failures, DM1, the TSC1 checksum and counter, checked against open-crank's own frames), and the cluster (gauges by SPN and source, "not available", stale values and lamps, DM1 rows per source from single frames and BAM, the next DM1 change), and the kinematic chain (its block's checks, a pose computed by hand, units, markers, missing columns, the views' scale). `tests/examples.html` checks the cluster against the examples: every gauge of `hoist_step` against a slow, independent decode of the frame log at hundreds of play head positions, and the engine's lamps and codes at frame 2874 of `engine_dtc_red_and_amber`, and the kinematic view against `movements_light`: at every row, the chain's end drawn in both views is within a pixel of the trace's own radius and height. CI runs both, checks that `src/` names no machine or application, and loads the page seven times to check that it draws: the hoist step with its layout, where the cluster says "no bus"; the flywheel with a verdict file in which one criterion fails; a corrupted TSC1 chosen on the bus and decoded with open-crank's DBC; a DM1 reassembled from a BAM, with its two trouble codes, and the cluster's lamps and gauges at that frame; a frame log on its own; the crane's side and top views at 26 s; and a layout whose chain names columns the trace lacks, which draws no chain.
 
 ## Licence
 

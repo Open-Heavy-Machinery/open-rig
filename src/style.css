@@ -112,6 +112,12 @@ th { color: var(--muted); font-weight: 600; }
 .cluster-note { margin: 2px 0 6px; }
 .cluster-source { display: inline-block; font-size: 0.85rem; color: var(--muted); margin: 0 0 6px; }
 .cluster-source select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 1px 4px; }
+.kinematics { padding: 8px 10px; }
+.kin-views { display: flex; flex-wrap: wrap; gap: 12px; }
+.kin-view { margin: 0; }
+.kin-view canvas { display: block; border: 1px solid var(--hairline); border-radius: 6px; }
+.kin-view figcaption { font-size: 0.85rem; color: var(--muted); }
+.kin-text { margin: 4px 0 0; font-family: var(--mono); font-size: 0.85rem; }
 .gauges { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .gauge { margin: 0; display: flex; flex-direction: column; align-items: center; min-width: 168px; }
 .gauge canvas { width: 168px; cursor: default; }

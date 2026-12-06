@@ -63,6 +63,7 @@
         data-frames="examples/speed_command_corrupt.frames.csv" data-dbc="examples/open-crank.dbc">a corrupted speed command, on the bus (open-crank)</button>
       <button type="button" data-a="examples/engine_dtc_red_and_amber.csv" data-layout="examples/hoist_step.layout.json" data-verdicts="examples/engine_dtc_red_and_amber.verdicts.csv"
         data-frames="examples/engine_dtc_red_and_amber.frames.csv" data-dbc="examples/open-crank.dbc" data-head="8.11">two engine faults: a DM1 over BAM, and the lamps (open-crank)</button>
+      <button type="button" data-a="examples/movements_light.csv" data-layout="examples/movements_light.layout.json" data-head="26">a crane's four movements, drawn as a joint chain (open-crank)</button>
     </span>
     <label class="offset" id="offset-wrap" hidden>B time offset
       <input type="number" id="offset" value="0" step="0.001"> s
@@ -78,6 +79,7 @@
     <div id="dash">
       <div id="replay"></div>
       <section id="cluster" class="panel cluster" aria-label="Cluster" hidden></section>
+      <section id="kinematics" class="panel kinematics" aria-label="Kinematic view" hidden></section>
     </div>
     <div id="verdicts-wrap" hidden>
       <h2>Acceptance criteria</h2>
@@ -108,6 +110,7 @@
 <script src="src/dbc.js"></script>
 <script src="src/j1939.js"></script>
 <script src="src/cluster.js"></script>
+<script src="src/kinematics.js"></script>
 <script src="src/viewer.js"></script>
 </body>
 </html>

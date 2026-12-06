@@ -9,7 +9,7 @@ open-rig is a viewer: it reads the files the family writes (traces, verdicts, fr
 | **v0.3** | The bus: a frame log next to the trace, decoded with a DBC; J1939 matching by PGN, BAM, DM1, TSC1 integrity | done ([#3](https://github.com/Open-Heavy-Machinery/open-rig/pull/3), tag `v0.3`) |
 | **v0.4** | The cluster strip and replay: what the cab's instrument cluster shows, read from the bus, at a play head that can be played | done ([#5](https://github.com/Open-Heavy-Machinery/open-rig/pull/5)) |
 | *not numbered* | The engine-angle view: crank, cam and the injection pulses over 720° | *(planned)* |
-| *not numbered* | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | *(planned)* |
+| *not numbered* | The machine's kinematic view: a joint chain from trace columns, with open-crank v0.9 | done (#9) |
 
 ## v0.4: the cluster strip
 
@@ -32,12 +32,12 @@ A strip of gauges and lamps over the plots: what an operator would see in the ca
 
 ## Toward the family's v1.0 *(planned)*
 
-The family's v1.0 (open-crank's [ROADMAP](https://github.com/Open-Heavy-Machinery/open-crank/blob/main/ROADMAP.md), decided on 2026-12-05) puts your firmware at Level 1 and Level 2 in the loop at once, and shows the machine's kinematic view at the same time as the cluster and the other views. open-rig draws those views from the family's own plant. They have no numbers yet, and each needs its own design.
+The family's v1.0 (open-crank's [ROADMAP](https://github.com/Open-Heavy-Machinery/open-crank/blob/main/ROADMAP.md), decided on 2026-12-05) puts your firmware at Level 1 and Level 2 in the loop at once, and shows the machine's kinematic view at the same time as the cluster and the other views. open-rig draws those views from the family's own plant. They have no numbers, and each needs its own design.
 
 - **The engine-angle view:** crank, cam and the six injection pulses over 720°, for an ECU at Level 1 or Level 2. First to decide: in which file the Level 2 captures reach open-rig.
-- **The machine's kinematic view,** with open-crank v0.9 (specified on 2026-12-06; see below). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
+- **The machine's kinematic view,** with open-crank v0.9 (specified on 2026-12-06, done in #9; see below). It is drawn in the browser from what the application's files describe, with no manufacturer meshes and no machine name in open-rig's code (v0.4's criterion 4 still holds).
 
-## The machine's kinematic view *(planned)*
+## The machine's kinematic view
 
 A side and a top view of the machine at the play head, drawn as a chain of joints. open-rig knows joints, not machines: open-crank v0.9's crane is the first chain, and it must be describable without a word of crane in open-rig's code.
 
@@ -59,10 +59,10 @@ A side and a top view of the machine at the play head, drawn as a chain of joint
 **Out of scope.** 3D, meshes, sway, anything live, and the engine-angle view.
 
 **Exit criteria.**
-- [ ] 1. With an open-crank `crane` trace and its layout, the hook's position drawn at the play head equals the one computed from the trace's own radius and hook-height columns, within a pixel, at every row of the example (a test).
-- [ ] 2. A layout naming a missing column reports it and draws no chain (a test).
-- [ ] 3. No machine name appears in open-rig's code (CI's `generic` job, extended to the new files).
-- [ ] 4. open-crank's layout with its `kinematics` block and a `crane` trace are copied into `examples/` at an open-crank commit, as `hoist_step` is.
+- [x] 1. With an open-crank `crane` trace and its layout, the hook's position drawn at the play head equals the one computed from the trace's own radius and hook-height columns, within a pixel, at every row of the example (a test). *`tests/examples.html`: 3600 rows of `movements_light`, in the side and the top view, at the page's canvas size.*
+- [x] 2. A layout naming a missing column reports it and draws no chain (a test). *`tests/kinematics.test.js`, and CI's page load of `hoist_step` with the crane's layout.*
+- [x] 3. No machine name appears in open-rig's code (CI's `generic` job, extended to the new files). *The job greps all of `src/`, `src/kinematics.js` included.*
+- [x] 4. open-crank's layout with its `kinematics` block and a `crane` trace are copied into `examples/` at an open-crank commit, as `hoist_step` is. *`examples/movements_light.layout.json` (open-crank's `viewer-crane.json`, compared byte for byte by CI's `examples` job) and `examples/movements_light.csv`, at open-crank `5bc0c0b`.*
 
 **After the family's v1.0:** a 3D engine (MuJoCo first) may draw the machine too, first only as a viewer and then in co-simulation. That work lives in open-crank and in separate repositories. The cluster reads the bus, so it does not depend on who draws the machine.
 
