@@ -46,7 +46,7 @@ jobs:
     name: open-crank's DBC and layout in examples/, byte for byte
     runs-on: ubuntu-24.04
     env:
-      # the open-crank commit the README's examples table names
+      # the open-crank commit the examples table in docs/guide.md names
       OPEN_CRANK_COMMIT: 219317cb0994b9b4f648f8b8d3dcb7b68519153f
       # the commit of open-crank's crane layout (viewer-crane.json): v0.9.0, as above
       OPEN_CRANK_CRANE_COMMIT: 219317cb0994b9b4f648f8b8d3dcb7b68519153f
@@ -59,13 +59,13 @@ jobs:
           curl -fsSL "$base/viewer.json" -o /tmp/viewer.json
           cmp /tmp/open-crank.dbc examples/open-crank.dbc || { echo "FAIL: examples/open-crank.dbc differs from open-crank's"; exit 1; }
           cmp /tmp/viewer.json examples/hoist_step.layout.json || { echo "FAIL: examples/hoist_step.layout.json differs from open-crank's viewer.json"; exit 1; }
-          grep -q "open-crank \`${OPEN_CRANK_COMMIT:0:7}\`" README.md || { echo "FAIL: the README does not name open-crank ${OPEN_CRANK_COMMIT:0:7}"; exit 1; }
+          grep -q "open-crank \`${OPEN_CRANK_COMMIT:0:7}\`" docs/guide.md || { echo "FAIL: docs/guide.md does not name open-crank ${OPEN_CRANK_COMMIT:0:7}"; exit 1; }
           echo "ok: both byte for byte at open-crank ${OPEN_CRANK_COMMIT:0:7}"
       - name: examples/movements_light.layout.json against open-crank's viewer-crane.json
         run: |
           curl -fsSL "https://raw.githubusercontent.com/Open-Heavy-Machinery/open-crank/$OPEN_CRANK_CRANE_COMMIT/viewer-crane.json" -o /tmp/viewer-crane.json
           cmp /tmp/viewer-crane.json examples/movements_light.layout.json || { echo "FAIL: examples/movements_light.layout.json differs from open-crank's viewer-crane.json"; exit 1; }
-          grep -q "open-crank \`${OPEN_CRANK_CRANE_COMMIT:0:7}\`" README.md || { echo "FAIL: the README does not name open-crank ${OPEN_CRANK_CRANE_COMMIT:0:7}"; exit 1; }
+          grep -q "open-crank \`${OPEN_CRANK_CRANE_COMMIT:0:7}\`" docs/guide.md || { echo "FAIL: docs/guide.md does not name open-crank ${OPEN_CRANK_CRANE_COMMIT:0:7}"; exit 1; }
           echo "ok: byte for byte at open-crank ${OPEN_CRANK_CRANE_COMMIT:0:7}"
 
   page:
