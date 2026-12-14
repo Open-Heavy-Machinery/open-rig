@@ -15,6 +15,8 @@ The [README](../README.md) says what open-rig is and how to try it. This page li
 
 What changed, what is next and why, for whoever works on open-rig. None of it is needed to use it.
 
+Before a pull request: [CONTRIBUTING.md](../CONTRIBUTING.md), how to set up, the checks CI runs and how to run them locally, and the rules of this repository.
+
 | Document | What it holds |
 |---|---|
 | [ROADMAP.md](../ROADMAP.md) | the milestones, done and planned, with their exit criteria |
