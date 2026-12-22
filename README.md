@@ -66,4 +66,4 @@ open-rig knows formats, not machines, so it draws any machine its siblings simul
 | know where the examples come from | [docs/guide.md](docs/guide.md#examples) |
 | run the tests, follow the milestones | [docs/README.md](docs/README.md#for-developers) |
 
-**Status:** pre-alpha. The latest version is the tag [v0.5](https://github.com/Open-Heavy-Machinery/open-rig/tree/v0.5), the kinematic view; GitHub Pages serves `main`. Anything marked *(planned)* does not exist yet. Apache-2.0 ([LICENSE](LICENSE)).
+**Status:** the latest version is the tag [v0.5](https://github.com/Open-Heavy-Machinery/open-rig/tree/v0.5), the kinematic view; GitHub Pages serves `main`. In [OHM 1.0](https://github.com/Open-Heavy-Machinery/.github/blob/main/releases/ohm-1.0.md) *(planned)* the viewer is *tested*: CI opens a real run's files in it. Anything marked *(planned)* does not exist yet. Apache-2.0 ([LICENSE](LICENSE)).
